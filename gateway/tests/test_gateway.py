@@ -103,3 +103,45 @@ class GatewayTests(unittest.TestCase):
             self.assertEqual(self.client.post(f"{game_path}/action", json={
                 "action": "search", "room": "r2",
             }).status_code, 409)
+
+    def test_mystery_stream_is_forwarded_and_model_failure_message_reaches_the_player(self):
+        import httpx
+
+        from mystery import llm
+        from mystery.main import app as mystery_app
+
+        self.enterContext(patch.dict("os.environ", {
+            "LLM_PROVIDER": "fake",
+            "INTERNAL_SECRET": "local-integration-test-secret",
+            "MYSTERY_DB_PATH": str(self.directory / "mystery.sqlite"),
+        }))
+        llm.reset_models()
+        self.addCleanup(llm.reset_models)
+        self.client.post("/auth/register", json=self.registration)
+        self.client.post("/auth/login", json=self.credentials)
+        self.enterContext(TestClient(mystery_app))   # runs the mystery service's startup
+        in_process = httpx.AsyncClient(transport=httpx.ASGITransport(app=mystery_app), base_url="http://mystery")
+        self.enterContext(patch.dict(app.state.clients, {"mystery": in_process}))
+
+        game_id = self.client.post("/games/mystery/games").json()["id"]
+        stream_path = f"/games/mystery/games/{game_id}/ask/stream"
+        with self.client.stream("POST", stream_path, json={"suspect": "s2", "question": "Where were you?"}) as response:
+            self.assertEqual(response.status_code, 200)
+            self.assertTrue(response.headers["content-type"].startswith("text/event-stream"))
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            body = "".join(response.iter_text())
+        self.assertGreater(body.count("event: token"), 1)
+        self.assertIn("event: done", body)
+
+        self.assertEqual(self.client.post(stream_path, json={"suspect": "nobody", "question": "Hi?"}).status_code, 400)
+        self.client.cookies.clear()
+        self.assertEqual(self.client.post(stream_path, json={"suspect": "s2", "question": "Hi?"}).status_code, 401)
+        self.client.post("/auth/login", json=self.credentials)
+
+        with patch.object(llm, "get_llm", side_effect=TimeoutError("model timed out")):
+            failed = self.client.post(f"/games/mystery/games/{game_id}/action", json={
+                "action": "ask", "suspect": "s2", "question": "Again?",
+            })
+        self.assertEqual(failed.status_code, 503)
+        self.assertEqual(failed.json()["detail"], "The suspect stares blankly. Try again.")
+        self.assertEqual(self.client.get(f"/games/mystery/games/{game_id}").json()["questions_used"], 1)

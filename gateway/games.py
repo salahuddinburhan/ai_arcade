@@ -5,7 +5,8 @@ import re
 
 import httpx
 from fastapi import HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
+from starlette.background import BackgroundTask
 
 from shared.arcade import setting
 
@@ -34,25 +35,38 @@ def limit_rule(method, path):
     return "poll" if method == "GET" else "action"
 
 
-async def forward(request: Request, user, game, method, path, *, move=None):
-    request.app.state.limiter.take(limit_rule(method, path), user.id)
-    name = SERVICES[game]["name"]
-    headers = {
+def internal_headers(user):
+    return {
         "X-Internal-Secret": setting("INTERNAL_SECRET"),
         "X-Player-ID": str(user.id),
     }
+
+
+def refuse_failed(name, response):
+    """Turn a game service's error into the player's message. A 503 carries the game's own friendly
+    message (for example a model that timed out); anything unexpected becomes a plain 502."""
+    if response.status_code == 422:
+        raise HTTPException(422, "Check the game action and try again.")
+    if response.status_code in (400, 404, 409, 503):
+        try:
+            detail = response.json()["detail"]
+        except (ValueError, KeyError, TypeError):
+            detail = f"{name} is unavailable."
+        raise HTTPException(response.status_code, detail)
+    if response.status_code not in (200, 201):
+        raise HTTPException(502, f"{name} could not complete the request.")
+
+
+async def forward(request: Request, user, game, method, path, *, move=None):
+    request.app.state.limiter.take(limit_rule(method, path), user.id)
+    name = SERVICES[game]["name"]
     try:
-        response = await request.app.state.clients[game].request(method, path, json=move, headers=headers)
+        response = await request.app.state.clients[game].request(method, path, json=move, headers=internal_headers(user))
     except httpx.TimeoutException as error:
         raise HTTPException(504, f"{name} took too long to respond.") from error
     except httpx.RequestError as error:
         raise HTTPException(503, f"{name} is unavailable.") from error
-    if response.status_code == 422:
-        raise HTTPException(422, "Check the game action and try again.")
-    if response.status_code in (400, 404, 409):
-        raise HTTPException(response.status_code, response.json()["detail"])
-    if response.status_code not in (200, 201):
-        raise HTTPException(502, f"{name} could not complete the request.")
+    refuse_failed(name, response)
     reply = response.json()
     try:
         request.app.state.boards.record(game, reply, user.id)
@@ -61,12 +75,39 @@ async def forward(request: Request, user, game, method, path, *, move=None):
     return JSONResponse(reply, status_code=response.status_code)
 
 
+async def forward_stream(request: Request, user, game, path, *, move):
+    """Forward a streamed game action (Server-Sent Events) without buffering it.
+
+    The same JWT check and action rate limit apply as for /action. Errors before the stream starts
+    come back as normal status codes; once it starts, the game sends its own `error` event.
+    """
+    request.app.state.limiter.take("action", user.id)
+    name = SERVICES[game]["name"]
+    client = request.app.state.clients[game]
+    outgoing = client.build_request("POST", path, json=move, headers=internal_headers(user))
+    try:
+        response = await client.send(outgoing, stream=True)
+    except httpx.TimeoutException as error:
+        raise HTTPException(504, f"{name} took too long to respond.") from error
+    except httpx.RequestError as error:
+        raise HTTPException(503, f"{name} is unavailable.") from error
+    if response.status_code != 200:
+        try:
+            await response.aread()
+            refuse_failed(name, response)
+        finally:
+            await response.aclose()
+    return StreamingResponse(
+        response.aiter_raw(),
+        media_type="text/event-stream",
+        headers={"X-Accel-Buffering": "no"},
+        background=BackgroundTask(response.aclose),
+    )
+
+
 async def forget_player(request: Request, user):
     """Ask every game service to delete the player's games. Any failure stops the deletion."""
-    headers = {
-        "X-Internal-Secret": setting("INTERNAL_SECRET"),
-        "X-Player-ID": str(user.id),
-    }
+    headers = internal_headers(user)
     for game, client in request.app.state.clients.items():
         name = SERVICES[game]["name"]
         try:

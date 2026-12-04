@@ -3,7 +3,7 @@ import '@fontsource-variable/fraunces'
 
 // Midnight Mansion, drawn from design/game-states/mansion. Each screen is one scene from the
 // designs with the controls laid over the panel painted into it.
-const { game, busy, error, resume, start, move } = useMystery()
+const { game, busy, error, resume, start, move, ask } = useMystery()
 onMounted(resume)
 
 type View = 'foyer' | 'suspects' | 'ask' | 'reply' | 'rooms' | 'found' | 'files' | 'fileResult' | 'notebook' | 'accuse'
@@ -13,6 +13,7 @@ const practice = ref<Practice>()
 const suspectId = ref('')
 const question = ref('')
 const reply = ref({ asked: '', answer: '' })
+const streaming = ref(false)
 const roomId = ref('')
 const found = ref<{ room: string; clues: string[] }>({ room: '', clues: [] })
 const fileQuery = ref('')
@@ -118,9 +119,19 @@ function chooseSuspect(id: string) {
 
 async function askQuestion() {
   const asked = question.value.trim()
-  await move({ action: 'ask', suspect: suspectId.value, question: asked })
-  if (error.value) return
-  reply.value = { asked, answer: game.value!.history.at(-1)?.text ?? '' }
+  reply.value = { asked, answer: '' }
+  streaming.value = true
+  // The reply screen opens at the first word, and the answer grows as the suspect speaks.
+  await ask(suspectId.value, asked, (words) => {
+    reply.value.answer += words
+    view.value = 'reply'
+  })
+  streaming.value = false
+  if (error.value) {
+    view.value = 'ask'
+    return
+  }
+  reply.value.answer = game.value!.history.at(-1)?.text ?? reply.value.answer
   view.value = 'reply'
 }
 
@@ -305,10 +316,11 @@ const howTo = [
           </div>
           <div class="grow column">
             <p class="tag">You asked: {{ reply.asked }}</p>
-            <h2 class="quote">“{{ reply.answer }}”</h2>
-            <p class="recorded"><MansionIcon name="check" /> Recorded in your notebook. {{ game!.questions_left }} questions left.</p>
+            <h2 class="quote" aria-live="polite">“{{ reply.answer }}<span v-if="streaming" class="typing">…</span>”</h2>
+            <p v-if="streaming" class="recorded">{{ chosen?.name }} is answering…</p>
+            <p v-else class="recorded"><MansionIcon name="check" /> Recorded in your notebook. {{ game!.questions_left }} questions left.</p>
             <div class="actions">
-              <button class="navy" type="button" :disabled="!game!.questions_left" @click="question = ''; go('ask')">Ask another</button>
+              <button class="navy" type="button" :disabled="streaming || !game!.questions_left" @click="question = ''; go('ask')">Ask another</button>
               <button class="soft" type="button" @click="go('notebook')"><MansionIcon name="notebook" /> Open notebook</button>
               <button class="soft" type="button" @click="go('foyer')"><MansionIcon name="home" /> Back to foyer</button>
             </div>

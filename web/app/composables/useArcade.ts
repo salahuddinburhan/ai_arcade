@@ -15,7 +15,7 @@ export interface Player {
 
 let refreshing: Promise<unknown> | undefined
 
-function refreshSession() {
+export function refreshSession() {
   refreshing ??= $fetch('/api/auth/refresh', { method: 'POST' }).catch(() => {}).finally(() => {
     refreshing = undefined
   })

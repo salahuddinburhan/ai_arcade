@@ -22,19 +22,19 @@ class MysteryRuleTests(unittest.TestCase):
         from tempfile import TemporaryDirectory
         from unittest.mock import patch
 
-        from mystery.games import Cases
+        from mystery.games import Cases, GameError
 
-        class Ask:
-            action, suspect, question = "ask", "s2", "Where were you?"
-
+        ask = {"action": "ask", "suspect": "s2", "question": "Where were you?"}
         cases = Cases(str(Path(self.enterContext(TemporaryDirectory())) / "m.sqlite"))
+        self.addCleanup(cases.close)
         case = cases.create("p1")
-        with patch("mystery.games.fake_reply", side_effect=TimeoutError("model timed out")):
-            with self.assertRaises(TimeoutError):
-                cases.action("p1", case["id"], Ask())
+        with patch("mystery.llm.get_llm", side_effect=TimeoutError("model timed out")):
+            with self.assertRaises(GameError) as failed:
+                cases.action("p1", case["id"], ask)
+        self.assertEqual((failed.exception.status, str(failed.exception)), (503, "The suspect stares blankly. Try again."))
         saved = cases.get("p1", case["id"])
         self.assertEqual((saved["questions_used"], saved["history"]), (0, []))
-        self.assertEqual(cases.action("p1", case["id"], Ask())["questions_used"], 1)
+        self.assertEqual(cases.action("p1", case["id"], ask)["questions_used"], 1)
 
     def test_suspect_context_excludes_solution(self):
         from mystery.prompts import suspect_prompt

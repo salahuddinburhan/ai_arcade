@@ -89,6 +89,8 @@ services:
     command: ["uvicorn", "mystery.main:app", "--host", "0.0.0.0", "--port", "8301"]
     environment:
       <<: *game-env
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
       MYSTERY_DB_PATH: /data/mystery.sqlite
     volumes:
       - game-data:/data
@@ -98,6 +100,7 @@ services:
     command: ["uvicorn", "kitchen.main:app", "--host", "0.0.0.0", "--port", "8302"]
     environment:
       <<: *game-env
+      LLM_PROVIDER: fake   # practice crew only until CrewAI is connected (Fix 2)
       KITCHEN_DB_PATH: /data/kitchen.sqlite
     volumes:
       - game-data:/data
@@ -107,6 +110,7 @@ services:
     command: ["uvicorn", "quiz.main:app", "--host", "0.0.0.0", "--port", "8303"]
     environment:
       <<: *game-env
+      LLM_PROVIDER: fake   # practice panel only until Google ADK is connected (Fix 3)
       QUIZ_DB_PATH: /data/quiz.sqlite
     volumes:
       - game-data:/data

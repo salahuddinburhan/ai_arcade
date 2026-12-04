@@ -8,3 +8,12 @@ python-dotenv
 redis
 SQLAlchemy
 uvicorn
+
+# Midnight Mansion. Docker still builds one shared image for all four services until Fix 10
+# gives each service its own image; locally each service uses its own uv venv instead.
+langgraph
+langchain-core
+langchain-google-genai
+langgraph-checkpoint-sqlite
+rank-bm25
+sse-starlette

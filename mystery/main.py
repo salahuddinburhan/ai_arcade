@@ -1,22 +1,26 @@
+import asyncio
 from contextlib import asynccontextmanager
 import hmac
+import json
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
+from sse_starlette.sse import EventSourceResponse
 
 from mystery.case import MAX_QUESTION_LENGTH
 from mystery.games import Cases, GameError
-from shared.arcade import is_fake, setting
+from shared.arcade import setting
 from shared.guard import clean_input
 
 
 @asynccontextmanager
 async def lifespan(app):
-    if not is_fake():
-        raise RuntimeError("The mystery base requires LLM_PROVIDER=fake.")
     app.state.cases = Cases(setting("MYSTERY_DB_PATH", "mystery.sqlite"))
-    yield
+    try:
+        yield
+    finally:
+        app.state.cases.close()
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -33,6 +37,10 @@ class Question(BaseModel):
 
 class Ask(Question):
     action: Literal["ask"]
+    suspect: str
+
+
+class StreamedAsk(Question):
     suspect: str
 
 
@@ -91,6 +99,48 @@ def action(request: Request, game_id: str, move: Move, owner: Owner):
         return request.app.state.cases.action(owner, game_id, move)
     except GameError as error:
         raise HTTPException(error.status, str(error)) from error
+
+
+@app.post("/games/{game_id}/ask/stream")
+async def ask_stream(request: Request, game_id: str, ask: StreamedAsk, owner: Owner):
+    """Ask a suspect and stream the reply word by word as Server-Sent Events.
+
+    Events: `token` (a piece of the reply), then `done` (the whole case, as /action returns it) or
+    `error` (a message for the player; the case is unchanged). The move runs to the end in a worker
+    thread even if the player closes the page, so the saved case is never left half-done.
+    """
+    cases = request.app.state.cases
+    move = {"action": "ask", "suspect": ask.suspect, "question": ask.question}
+    try:
+        cases.check(owner, game_id, move)
+    except GameError as error:
+        raise HTTPException(error.status, str(error)) from error
+
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue = asyncio.Queue()
+
+    def put(event, data):
+        loop.call_soon_threadsafe(queue.put_nowait, (event, data))
+
+    def work():
+        try:
+            case = cases.action(owner, game_id, move, on_token=lambda text: put("token", text))
+            put("done", json.dumps(case))
+        except GameError as error:
+            put("error", json.dumps({"status": error.status, "detail": str(error)}))
+        except Exception:
+            put("error", json.dumps({"status": 500, "detail": "Midnight Mansion could not complete the request."}))
+
+    async def events():
+        task = loop.run_in_executor(None, work)
+        while True:
+            event, data = await queue.get()
+            yield {"event": event, "data": data}
+            if event in ("done", "error"):
+                break
+        await task
+
+    return EventSourceResponse(events(), ping=15)
 
 
 @app.delete("/players/me", status_code=204)

@@ -1,12 +1,25 @@
-"""Persistent state and turn rules for the first playable mystery case."""
+"""Ownership, turn rules and saved games for Midnight Mansion.
+
+Each case is one LangGraph thread, saved by a SQLite checkpointer after every step. A small `cases`
+table records who owns which case. Every rule (finished case, pending accusation, question limit,
+valid IDs) is checked here in code before the graph runs.
+"""
 
 from contextlib import contextmanager
 import json
 import sqlite3
+from threading import Lock
 from uuid import uuid4
 
-from mystery.case import MAX_QUESTIONS, PUBLIC, ROOMS, SUSPECTS, WEAPONS, judge, search_case_files
-from shared.fake_model import fake_reply
+from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.types import Command
+
+from mystery.case import MAX_QUESTIONS, PUBLIC, ROOMS, SUSPECTS, WEAPONS
+from mystery.graph import build_graph
+from mystery.llm import ModelError
+
+MODEL_FAILED = "The suspect stares blankly. Try again."
+FINISHED = ("won", "lost")
 
 
 class GameError(ValueError):
@@ -15,13 +28,55 @@ class GameError(ValueError):
         self.status = status
 
 
+def as_dict(move):
+    if isinstance(move, dict):
+        return dict(move)
+    if hasattr(move, "model_dump"):
+        return move.model_dump()
+    return {key: value for key, value in vars(move).items() if not key.startswith("_")}
+
+
 class Cases:
     def __init__(self, path):
         self.path = path
         with self.connection() as connection:
-            connection.execute(
-                "CREATE TABLE IF NOT EXISTS cases (id TEXT PRIMARY KEY, owner TEXT NOT NULL, state TEXT NOT NULL)"
-            )
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(cases)")}
+            if "state" in columns:
+                # Cases saved before the graph: one JSON state per row. Moved into the graph below.
+                connection.execute("ALTER TABLE cases RENAME TO cases_before_graph")
+            connection.execute("CREATE TABLE IF NOT EXISTS cases (id TEXT PRIMARY KEY, owner TEXT NOT NULL)")
+        self.saver_connection = sqlite3.connect(path, check_same_thread=False)
+        self.saver = SqliteSaver(self.saver_connection)
+        self.saver.setup()
+        self.graph = build_graph(self.saver)
+        self._locks = {}
+        self._locks_guard = Lock()
+        self._migrate_old_cases()
+
+    def _migrate_old_cases(self):
+        """Give every case saved in the old format its own graph thread, as it was. No model is called."""
+        with self.connection() as connection:
+            if not connection.execute("SELECT 1 FROM sqlite_master WHERE name = 'cases_before_graph'").fetchone():
+                return
+            rows = connection.execute("SELECT id, owner, state FROM cases_before_graph").fetchall()
+        for game_id, owner, saved in rows:
+            old = json.loads(saved)
+            self._open(game_id, owner, {
+                "history": old.get("history", []),
+                "clues": old.get("clues", []),
+                "searched": old.get("searched", []),
+                "questions_used": old.get("questions_used", 0),
+                "status": old.get("status", "playing"),
+            })
+            pending = old.get("pending_accusation")
+            if pending and old.get("status") == "playing":
+                # Re-make the pause, so the player can still confirm or withdraw.
+                self.graph.invoke({"turn": {"action": "accuse", **pending}}, self.config(game_id))
+        with self.connection() as connection:
+            connection.execute("DROP TABLE cases_before_graph")
+
+    def close(self):
+        self.saver_connection.close()
 
     @contextmanager
     def connection(self):
@@ -32,118 +87,125 @@ class Cases:
         finally:
             connection.close()
 
+    def _lock(self, game_id):
+        with self._locks_guard:
+            return self._locks.setdefault(game_id, Lock())
+
+    @staticmethod
+    def config(game_id):
+        return {"configurable": {"thread_id": game_id}}
+
     def create(self, owner):
-        state = {
-            "id": uuid4().hex,
-            "status": "playing",
-            "questions_used": 0,
+        game_id = uuid4().hex
+        self._open(game_id, owner, {})
+        return self.get(owner, game_id)
+
+    def _open(self, game_id, owner, saved):
+        with self.connection() as connection:
+            connection.execute("INSERT INTO cases VALUES (?, ?)", (game_id, owner))
+        self.graph.invoke({
+            "turn": {"action": "open"},
+            "history": [],
             "clues": [],
             "searched": [],
-            "history": [],
+            "questions_used": 0,
+            "tokens_used": 0,
+            "status": "playing",
             "pending_accusation": None,
-        }
-        with self.connection() as connection:
-            connection.execute("INSERT INTO cases VALUES (?, ?, ?)", (state["id"], owner, json.dumps(state)))
-        return view(state)
+            **saved,
+        }, self.config(game_id))
 
     def get(self, owner, game_id):
-        with self.connection() as connection:
-            return view(self._load(connection, owner, game_id))
+        self._check_owner(owner, game_id)
+        return view(game_id, self._state(game_id))
 
-    def action(self, owner, game_id, move):
-        with self.connection() as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            state = self._load(connection, owner, game_id)
-            apply_move(state, move)
-            connection.execute("UPDATE cases SET state = ? WHERE id = ?", (json.dumps(state), game_id))
-        return view(state)
+    def check(self, owner, game_id, move):
+        """Refuse a move early, with its proper status, before a stream starts. action() checks again."""
+        self._check_owner(owner, game_id)
+        check_move(self._state(game_id), as_dict(move))
+
+    def action(self, owner, game_id, move, on_token=None):
+        """Apply one checked move. on_token, if given, receives the suspect's reply as it streams."""
+        move = as_dict(move)
+        self._check_owner(owner, game_id)
+        with self._lock(game_id):
+            state = self._state(game_id)
+            check_move(state, move)
+            if move["action"] == "search" and move["room"] in state["searched"]:
+                return view(game_id, state)
+            graph_input = Command(resume=move["confirm"]) if move["action"] == "confirm" else {"turn": move}
+            try:
+                self._run(game_id, graph_input, on_token)
+            except ModelError as error:
+                # Nothing from the failed step was saved, so the case is exactly as it was.
+                raise GameError(MODEL_FAILED, 503) from error
+            return view(game_id, self._state(game_id))
+
+    def _run(self, game_id, graph_input, on_token):
+        config = self.config(game_id)
+        if on_token is None:
+            self.graph.invoke(graph_input, config)
+            return
+        for chunk, meta in self.graph.stream(graph_input, config, stream_mode="messages"):
+            if meta.get("langgraph_node") == "interrogate" and isinstance(chunk.content, str) and chunk.content:
+                on_token(chunk.content)
 
     def forget(self, owner):
         with self.connection() as connection:
+            ids = [row[0] for row in connection.execute("SELECT id FROM cases WHERE owner = ?", (owner,))]
             connection.execute("DELETE FROM cases WHERE owner = ?", (owner,))
+        for game_id in ids:
+            self.saver.delete_thread(game_id)
 
-    def _load(self, connection, owner, game_id):
-        row = connection.execute(
-            "SELECT state FROM cases WHERE id = ? AND owner = ?", (game_id, owner)
-        ).fetchone()
+    def _check_owner(self, owner, game_id):
+        with self.connection() as connection:
+            row = connection.execute("SELECT 1 FROM cases WHERE id = ? AND owner = ?", (game_id, owner)).fetchone()
         if row is None:
             raise GameError("Case not found.", 404)
-        return json.loads(row[0])
+
+    def _state(self, game_id):
+        values = self.graph.get_state(self.config(game_id)).values
+        if not values:
+            raise GameError("Case not found.", 404)
+        return values
 
 
-def view(state):
+def check_move(state, move):
+    """The rules, in code, before the graph or the model sees anything."""
+    action = move["action"]
+    if state["status"] in FINISHED:
+        raise GameError("This case has finished.", 409)
+    if state["pending_accusation"] and action != "confirm":
+        raise GameError("Confirm or withdraw the pending accusation first.", 409)
+    if action == "confirm" and not state["pending_accusation"]:
+        raise GameError("There is no accusation to confirm.", 409)
+    if action == "ask":
+        if move.get("suspect") not in SUSPECTS:
+            raise GameError("Choose a suspect.")
+        if state["questions_used"] >= MAX_QUESTIONS:
+            raise GameError("No questions left.", 409)
+        if not move.get("question", "").strip():
+            raise GameError("Type a question.")
+    if action == "search" and move.get("room") not in ROOMS:
+        raise GameError("Choose a room.")
+    if action == "accuse" and (move.get("suspect") not in SUSPECTS or move.get("weapon") not in WEAPONS):
+        raise GameError("Choose a suspect and a weapon.")
+
+
+def view(game_id, state):
+    """What the page may see. A pending accusation still shows as playing, as it always has."""
+    status = state["status"]
     return {
-        **state,
+        "id": game_id,
+        "status": status if status in FINISHED else "playing",
+        "questions_used": state["questions_used"],
+        "clues": state["clues"],
+        "searched": state["searched"],
+        "history": state["history"],
+        "pending_accusation": state["pending_accusation"],
         "title": PUBLIC["title"],
         "questions_left": MAX_QUESTIONS - state["questions_used"],
         "suspects": [{key: person[key] for key in ("id", "name", "role")} for person in SUSPECTS.values()],
         "rooms": [{key: room[key] for key in ("id", "name")} for room in ROOMS.values()],
         "weapons": list(WEAPONS.values()),
     }
-
-
-def add_line(state, speaker, text):
-    state["history"].append({"speaker": speaker, "text": text})
-
-
-def interrogate(state, move):
-    if move.suspect not in SUSPECTS:
-        raise GameError("Choose a suspect.")
-    if state["questions_used"] >= MAX_QUESTIONS:
-        raise GameError("No questions left.", 409)
-    question = move.question.strip()
-    add_line(state, "You", question)
-    add_line(state, SUSPECTS[move.suspect]["name"], fake_reply("mystery"))
-    state["questions_used"] += 1
-
-
-def search_room(state, move):
-    room = ROOMS.get(move.room)
-    if room is None:
-        raise GameError("Choose a room.")
-    if move.room not in state["searched"]:
-        state["searched"].append(move.room)
-        state["clues"].extend(room["clues"])
-        add_line(state, "Case notes", f"You searched the {room['name']}.")
-
-
-def consult_files(state, move):
-    passages = search_case_files(move.question)
-    text = "\n\n".join(f"{item['text']} ({item['source']})" for item in passages)
-    add_line(state, "Case files", text or "No matching passage was found.")
-
-
-def prepare_accusation(state, move):
-    if move.suspect not in SUSPECTS or move.weapon not in WEAPONS:
-        raise GameError("Choose a suspect and a weapon.")
-    state["pending_accusation"] = {"suspect": move.suspect, "weapon": move.weapon}
-
-
-def confirm_accusation(state, move):
-    pending = state["pending_accusation"]
-    if pending is None:
-        raise GameError("There is no accusation to confirm.", 409)
-    state["pending_accusation"] = None
-    if not move.confirm:
-        add_line(state, "Case notes", "You withdraw the accusation.")
-        return
-    won = judge(pending["suspect"], pending["weapon"])
-    state["status"] = "won" if won else "lost"
-    add_line(state, "Verdict", "You solved the case." if won else "The accusation was incorrect.")
-
-
-MOVES = {
-    "ask": interrogate,
-    "search": search_room,
-    "files": consult_files,
-    "accuse": prepare_accusation,
-    "confirm": confirm_accusation,
-}
-
-
-def apply_move(state, move):
-    if state["status"] != "playing":
-        raise GameError("This case has finished.", 409)
-    if state["pending_accusation"] and move.action != "confirm":
-        raise GameError("Confirm or withdraw the pending accusation first.", 409)
-    MOVES[move.action](state, move)

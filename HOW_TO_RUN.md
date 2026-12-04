@@ -1,6 +1,6 @@
 # How to run AI Arcade
 
-**All three games are playable: Midnight Mansion, Fridge Wars and Quiz Showdown.** They run in fake-model mode, with canned answers from the practice model, so you need no model API key. You sign in, pick a game in the arcade, and play. Each game has its own leaderboard.
+**All three games are playable: Midnight Mansion, Fridge Wars and Quiz Showdown.** By default they run in fake-model mode, with canned answers from the practice model, so you need no model API key. Midnight Mansion can also use a real model (Gemini): see [Using a real model](#using-a-real-model). You sign in, pick a game in the arcade, and play. Each game has its own leaderboard.
 
 There are two ways to run the arcade. Pick one; they both use port 3100, so run only one at a time.
 
@@ -345,7 +345,11 @@ To drive the API by hand (Option B), open the [gateway API page](http://127.0.0.
    | Make an accusation | `{"action":"accuse","suspect":"s2","weapon":"w2"}` |
    | Confirm or withdraw | `{"action":"confirm","confirm":true}` or `{"action":"confirm","confirm":false}` |
 
+   The arcade page asks suspects through `POST /games/mystery/games/{game_id}/ask/stream` with `{"suspect":"s2","question":"…"}` instead, so the reply appears word by word. It answers with Server-Sent Events: `token` events with pieces of the reply, then `done` with the whole case (or `error` with a message, leaving the case unchanged).
+
 5. **Resume a case** with `GET /games/mystery/games/{game_id}`. Keep the case ID. If the services restart, sign in again if needed and use the same SQLite files.
+
+Midnight Mansion runs on a LangGraph graph: a router sends each action to its own node, the case is saved after every step (one thread per case, in `mystery.sqlite`), and an accusation pauses the graph until you confirm or withdraw. If the model fails or times out, the suspect "stares blankly", the question is not counted and you can ask again.
 
 ### Fridge Wars
 
@@ -410,6 +414,18 @@ Open **Account** in the arcade's header to manage your account. Each change exce
 | Change username | `POST /account/username` | Body: `current_password`, `username` |
 | Change password | `POST /account/password` | Body: `current_password`, `new_password`, `new_password_again`. Other devices are signed out |
 | Delete account | `POST /account/delete` | Body: `password`. Deletes your games in all three services, your leaderboard places and your account. If a game service is down, the account is kept and you can try again. A game service that already deleted your games stays deleted |
+
+## Using a real model
+
+Midnight Mansion can use Gemini through LangChain. Fridge Wars and Quiz Showdown still use the practice model. Add these lines to `.env` (never commit it):
+
+```sh
+LLM_PROVIDER=gemini
+LLM_MODEL=gemini-2.5-flash
+LLM_API_KEY=your-key-here
+```
+
+Restart the Midnight Mansion service (Option B) or run `docker compose up -d --build` (Option A). Until Fridge Wars and Quiz Showdown are connected to their frameworks, they still need the practice model: in Option B start them with `LLM_PROVIDER=fake` in front of the command (for example `LLM_PROVIDER=fake uv run --project kitchen …`); Docker already does this for you. Set `LLM_PROVIDER=fake` again, or remove it, to go back to the free practice model. The tests always use the practice model.
 
 ## More
 

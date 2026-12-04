@@ -1,6 +1,8 @@
 // Forwards the browser's /api/... calls to the gateway. Only the paths below are allowed.
 // Cookies stay HttpOnly: they pass through untouched, except that the refresh cookie's path
 // is moved from the gateway's /auth to this app's /api/auth.
+// A suspect's reply, streamed word by word as Server-Sent Events. Passed on as it arrives, not buffered.
+const STREAMED = /^games\/mystery\/games\/[0-9a-f]{32}\/ask\/stream$/
 const ALLOWED: Record<string, RegExp[]> = {
   GET: [
     /^health$/,
@@ -13,6 +15,7 @@ const ALLOWED: Record<string, RegExp[]> = {
     /^account\/(password|username|delete)$/,
     /^games\/(mystery|kitchen|quiz)\/games$/,
     /^games\/(mystery|kitchen|quiz)\/games\/[0-9a-f]{32}\/action$/,
+    STREAMED,
   ],
 }
 const PASSED_BACK = ['content-type', 'retry-after', 'cache-control']
@@ -44,7 +47,8 @@ export default defineEventHandler(async (event) => {
       headers,
       body,
       redirect: 'manual',
-      signal: AbortSignal.timeout(20_000),
+      // A real model can take a while; the gateway gives a game service 60 seconds.
+      signal: AbortSignal.timeout(STREAMED.test(path) ? 90_000 : 65_000),
     })
   } catch {
     throw createError({ statusCode: 503, statusMessage: 'The arcade server is unavailable.', data: { detail: 'The arcade server is unavailable. Try again in a moment.' } })
@@ -57,6 +61,10 @@ export default defineEventHandler(async (event) => {
   }
   for (const value of response.headers.getSetCookie()) {
     appendResponseHeader(event, 'set-cookie', value.replace(/;\s*Path=\/auth\b/i, '; Path=/api/auth'))
+  }
+  if (STREAMED.test(path) && response.ok && response.body) {
+    setResponseHeader(event, 'x-accel-buffering', 'no')
+    return sendStream(event, response.body)
   }
   return await response.text()
 })

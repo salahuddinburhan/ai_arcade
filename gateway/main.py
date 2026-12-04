@@ -29,7 +29,7 @@ async def lifespan(app):
     try:
         async with AsyncExitStack() as stack:
             app.state.clients = {
-                game: await stack.enter_async_context(httpx.AsyncClient(base_url=games.service_url(game), timeout=10))
+                game: await stack.enter_async_context(httpx.AsyncClient(base_url=games.service_url(game), timeout=60))
                 for game in games.SERVICES
             }
             yield
@@ -371,6 +371,12 @@ async def get_mystery(request: Request, game_id: str, user=Depends(current_playe
 async def act_mystery(request: Request, game_id: str, move: dict, user=Depends(current_player)):
     path = f"{games.game_path('mystery', game_id)}/action"
     return await games.forward(request, user, "mystery", "POST", path, move=move)
+
+
+@app.post("/games/mystery/games/{game_id}/ask/stream")
+async def ask_mystery_stream(request: Request, game_id: str, move: dict, user=Depends(current_player)):
+    path = f"{games.game_path('mystery', game_id)}/ask/stream"
+    return await games.forward_stream(request, user, "mystery", path, move=move)
 
 
 @app.post("/games/kitchen/games", status_code=201)
