@@ -6,7 +6,7 @@ There are two ways to run the arcade. Pick one; they both use port 3100, so run 
 
 | | Option A: Docker (recommended) | Option B: Local, five terminals |
 | --- | --- | --- |
-| What you install | Docker Desktop only | Python 3.11+, Node.js 20.19+, Docker (for Redis) |
+| What you install | Docker Desktop only | [uv](https://docs.astral.sh/uv/) (it fetches Python 3.13), Node.js 20.19+, Docker (for Redis) |
 | How you start it | One command | Five terminals, one command each |
 | Address | [https://arcade.localhost:3100](https://arcade.localhost:3100/) | [http://127.0.0.1:3100](http://127.0.0.1:3100/) |
 | HTTPS | Yes, through Caddy | No, plain HTTP on your own computer |
@@ -192,18 +192,19 @@ Use this to change code with fast reloads, to use the gateway's API page, or to 
 
 ### B1. Set up the project
 
-You need Python 3.11 or newer, Node.js 20.19 or newer, and Docker Desktop running (for Redis). Open a terminal in the project folder:
+You need [uv](https://docs.astral.sh/uv/) (`brew install uv`), Node.js 20.19 or newer, and Docker Desktop running (for Redis). uv downloads Python 3.13 by itself. Open a terminal in the project folder:
 
 ```sh
 cd ~/Documents/EEP_GenAI/AI_Arcade
 ```
 
-Create the virtual environment and install the dependencies. If you already have a working `.venv-gateway`, reuse it.
+Each service has its own virtual environment, so the game frameworks (LangGraph, CrewAI, Google ADK) never fight over versions. Every service folder has a `pyproject.toml` and a `uv.lock` pinned to Python 3.13, and `shared/` is installed into each one as an editable package. Create all four environments:
 
 ```sh
-python3 -m venv .venv-gateway
-.venv-gateway/bin/python -m pip install -r requirements-gateway.txt
+for service in gateway mystery kitchen quiz; do (cd $service && uv sync); done
 ```
+
+This makes `gateway/.venv`, `mystery/.venv`, `kitchen/.venv` and `quiz/.venv`. Run it again after pulling changes to any `pyproject.toml`. Always run the services and tests from the project folder (not from inside a service folder), with `uv run --project <service>`, because the code imports `gateway`, `mystery`, `kitchen`, `quiz` and `shared` as top-level packages.
 
 Create a local `.env` if you do not already have one. The command generates fresh secrets.
 
@@ -249,10 +250,10 @@ Open **five terminals** in the project folder. Start each game service in its ow
 
 | Terminal | Command |
 | --- | --- |
-| Midnight Mansion | `.venv-gateway/bin/python -m uvicorn mystery.main:app --host 127.0.0.1 --port 8301` |
-| Fridge Wars | `.venv-gateway/bin/python -m uvicorn kitchen.main:app --host 127.0.0.1 --port 8302` |
-| Quiz Showdown | `.venv-gateway/bin/python -m uvicorn quiz.main:app --host 127.0.0.1 --port 8303` |
-| Gateway | `.venv-gateway/bin/python -m uvicorn gateway.main:app --host 127.0.0.1 --port 8300` |
+| Midnight Mansion | `uv run --project mystery python -m uvicorn mystery.main:app --host 127.0.0.1 --port 8301` |
+| Fridge Wars | `uv run --project kitchen python -m uvicorn kitchen.main:app --host 127.0.0.1 --port 8302` |
+| Quiz Showdown | `uv run --project quiz python -m uvicorn quiz.main:app --host 127.0.0.1 --port 8303` |
+| Gateway | `uv run --project gateway python -m uvicorn gateway.main:app --host 127.0.0.1 --port 8300` |
 | Arcade app | `cd web && npm start` |
 
 For development, run `cd web && npm run dev` instead of `npm start`: pages reload as you edit them. Set `NUXT_GATEWAY_URL` if the gateway is not at `http://127.0.0.1:8300`.
@@ -270,8 +271,13 @@ The browser only talks to the arcade app. The app forwards a fixed list of `/api
 The test suite includes full playthroughs of all three games, a leaderboard check across all three, session and account checks, allergy and critic-isolation checks, a scan of every response for secrets, and a service restart test. It uses temporary SQLite files, with Redis and mail mocked, so nothing needs to be running.
 
 ```sh
-.venv-gateway/bin/python -m unittest discover -s tests -v
+for service in gateway mystery kitchen quiz; do
+  uv run --project $service python -m unittest discover -s $service/tests -t . -v
+done
+uv run --project gateway python -m unittest discover -s shared/tests -t . -v
 ```
+
+Each service's tests run in that service's own environment. The cross-service tests (accounts, leaderboards, the response scan, and playing each game through the gateway) live in `gateway/tests/` and load the three game services in process on the practice model. So a game service must import its AI framework only when `LLM_PROVIDER` is not `fake`, or the gateway tests cannot load it.
 
 ### B5. Troubleshooting Option B
 
@@ -355,7 +361,7 @@ Through the API page (Option B), use these routes:
 | Cook | `POST /games/kitchen/games/{game_id}/action` | `{"action":"cook","ingredients":["rice","tomato","spinach"],"allergies":["dairy"]}` |
 | Watch progress | `GET /games/kitchen/games/{game_id}` | None. `status` goes from `cooking` to `served`, `refused` or `failed` |
 
-Fridge Wars runs the crew as plain Python agents behind the practice model. CrewAI needs Python older than 3.14, and the Option B environment uses 3.14. To use CrewAI, give a crew with the same four methods as `kitchen/crew.py` `FakeCrew` in an environment with Python 3.13 or older; the Option A images already use Python 3.13. `KITCHEN_STEP_SECONDS` (default `0.6`) slows each step so the progress is visible.
+Fridge Wars runs the crew as plain Python agents behind the practice model. CrewAI is installed in `kitchen/.venv` (Python 3.13) but not used yet; a real crew will have the same four methods as `kitchen/crew.py` `FakeCrew`. `KITCHEN_STEP_SECONDS` (default `0.6`) slows each step so the progress is visible.
 
 ### Quiz Showdown
 
@@ -373,7 +379,7 @@ Through the API page (Option B), use these routes:
 | Start the next round | `POST /games/quiz/games/{game_id}/action` | `{"action":"next","round":2}`. Rounds after the first wait with `current.waiting` set to `true` and no question; this shows the question and starts its 30 seconds. Answering a waiting round returns 409 |
 | Resume | `GET /games/quiz/games/{game_id}` | None. `current.seconds_left` shows the time remaining |
 
-Quiz Showdown runs its agents as plain Python behind the practice model, like the other two games. Google ADK supports Python 3.14, so you can add it when you connect a real model. Give a panel with the same methods as `quiz/panel.py` `FakePanel`. ADK's `ParallelAgent` fits the step where the host and contestants answer at the same time.
+Quiz Showdown runs its agents as plain Python behind the practice model, like the other two games. Google ADK is installed in `quiz/.venv` (Python 3.13) for when you connect a real model. Give a panel with the same methods as `quiz/panel.py` `FakePanel`. ADK's `ParallelAgent` fits the step where the host and contestants answer at the same time.
 
 ### Leaderboards
 

@@ -5,7 +5,9 @@ The harness is the code around the model that keeps each game safe, bounded and 
 All three games currently run on the practice model (`LLM_PROVIDER=fake`). The practice agents behave like a model would: they return plain data, and code validates that data before using it. Tests replace them with agents that misbehave (forgetful, wild, crashing or slow) to prove the harness holds. Each answer below names the code that implements it and the test that proves it. Run every test with:
 
 ```sh
-.venv-gateway/bin/python -m unittest discover -s tests -v
+for service in gateway mystery kitchen quiz; do
+  uv run --project $service python -m unittest discover -s $service/tests -t . -v
+done
 ```
 
 ## The harness table

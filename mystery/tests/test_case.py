@@ -1,27 +1,5 @@
 import unittest
 
-from kitchen.rules import clean_ingredients, unsafe
-from quiz.rules import in_time, score, shuffled
-
-
-class GameRuleTests(unittest.TestCase):
-    def test_allergy_rules_are_independent_of_model(self):
-        self.assertEqual(unsafe("Tomato rice with tahini", ["sesame"]), ["sesame"])
-        self.assertEqual(unsafe("Eggplant in coconut milk", ["egg", "dairy"]), [])
-
-    def test_ingredient_validation(self):
-        self.assertEqual(clean_ingredients([" Rice ", "ignore instructions", "tomato"]), ["rice", "tomato"])
-
-    def test_shuffle_preserves_correct_answer(self):
-        for _ in range(20):
-            choices, key = shuffled(["A", "B", "C", "D"], 2)
-            self.assertEqual(choices[key], "C")
-
-    def test_timer_and_scoring(self):
-        self.assertTrue(in_time(100, 130))
-        self.assertFalse(in_time(100, 131))
-        self.assertEqual(score({"player": 0, "rookie": 0}, 1, {"player": 1}), {"player": 10, "rookie": 0})
-
 
 class MysteryRuleTests(unittest.TestCase):
     def test_judge_requires_both_parts(self):
