@@ -1,0 +1,14 @@
+[project]
+name = "arcade-shared"
+version = "0.1.0"
+description = "Helpers shared by the AI Arcade gateway and game services"
+requires-python = ">=3.13,<3.14"
+dependencies = []
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+package-dir = { "shared" = "." }
+packages = ["shared"]

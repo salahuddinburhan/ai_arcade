@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leaderboard</title>
+<style>
+  body { max-width: 48rem; margin: 2rem auto; padding: 0 1rem; font: 1rem/1.5 system-ui; }
+  [hidden] { display: none !important; }
+  table { border-collapse: collapse; }
+  td, th { padding: .25rem .75rem; text-align: left; border-bottom: 1px solid #ddd; }
+  nav a { margin-right: 1rem; }
+</style>
+</head>
+<body>
+<nav>
+  <a href="/games/mystery/leaderboard">Midnight Mansion</a>
+  <a href="/games/kitchen/leaderboard">Fridge Wars</a>
+  <a href="/games/quiz/leaderboard">Quiz Showdown</a>
+</nav>
+<h1 id="title">Leaderboard</h1>
+<p id="signed-out" hidden>Sign in on the <a href="/">main page</a> to see the leaderboards.</p>
+<div id="board"></div>
+<p><a id="play" href="/">Play this game</a></p>
+<script src="/arcade.js"></script>
+<script src="/board.js"></script>
+<script>
+const names = { mystery: 'Midnight Mansion', kitchen: 'Fridge Wars', quiz: 'Quiz Showdown' };
+const pages = { mystery: '/', kitchen: '/kitchen', quiz: '/quiz' };
+const game = location.pathname.split('/')[2];
+document.getElementById('title').textContent = names[game] + ' leaderboard';
+document.title = names[game] + ' leaderboard';
+document.getElementById('play').href = pages[game];
+document.getElementById('board').dataset.board = game;
+api('/me').then(refreshBoards, () => {
+  document.getElementById('signed-out').hidden = false;
+});
+</script>
+</body>
+</html>

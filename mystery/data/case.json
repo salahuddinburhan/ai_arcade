@@ -1,0 +1,21 @@
+{
+  "title": "The Clockmaker's Last Hour",
+  "suspects": [
+    {"id": "s1", "name": "Vera Vale", "role": "Apprentice", "voice": "precise and defensive", "alibi": "Stayed in the workshop", "knows": ["The study clock was running fast"], "hides": ["She planned to leave the workshop"]},
+    {"id": "s2", "name": "Silas Reed", "role": "Steward", "voice": "formal and terse", "alibi": "Counting linens", "knows": ["The study window was broken from inside"], "hides": ["He had lost the spare key"]},
+    {"id": "s3", "name": "Mara Flint", "role": "Collector", "voice": "polite and evasive", "alibi": "Waiting in the gallery", "knows": ["The auction had been cancelled"], "hides": ["Her bid exceeded her savings"]},
+    {"id": "s4", "name": "Edwin Bell", "role": "Gardener", "voice": "blunt and practical", "alibi": "Closing the greenhouse", "knows": ["The caretaker rang the bell at eleven"], "hides": ["He was selling cuttings"]},
+    {"id": "s5", "name": "Nell Moss", "role": "Archivist", "voice": "thoughtful and direct", "alibi": "Indexing letters", "knows": ["No one signed out the clock tools"], "hides": ["She borrowed a letter without permission"]}
+  ],
+  "rooms": [
+    {"id": "r1", "name": "Study", "clues": [{"id": "c1", "text": "The stopped study clock reads eleven twenty."}, {"id": "c2", "text": "A felt-lined tool case lies empty under the desk."}]},
+    {"id": "r2", "name": "Workshop", "clues": [{"id": "c3", "text": "The tool register ends abruptly at eleven."}, {"id": "c4", "text": "A fresh oil stain marks a gap in the tool rack."}]},
+    {"id": "r3", "name": "Gallery", "clues": [{"id": "c5", "text": "An unused auction paddle lies on the windowsill."}]},
+    {"id": "r4", "name": "Greenhouse", "clues": [{"id": "c6", "text": "The rain gauge confirms that the storm began after eleven thirty."}]}
+  ],
+  "weapons": [
+    {"id": "w1", "name": "Brass winding key"},
+    {"id": "w2", "name": "Garden shears"},
+    {"id": "w3", "name": "Marble paperweight"}
+  ]
+}

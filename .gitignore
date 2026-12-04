@@ -1,0 +1,34 @@
+.env
+.venv*/
+__pycache__/
+.pytest_cache/
+node_modules/
+.nuxt/
+.output/
+*.sqlite*
+*.log
+reports/*
+!reports/summary.json
+!reports/cost_report_*.csv
+!reports/cost_report_*.md
+
+# Nuxt app
+web/node_modules/
+web/.nuxt/
+web/.output/
+web/.data/
+caddy-root.crt
+**/.venv/
+
+# Large design assets (kept locally, not in git)
+AI_Arcade_Designs.zip
+design/**/*.png
+
+# Course material, not project code
+BACKEND_LOGIC_HANDOUT.pdf
+STUDENT_BRIEF.md
+
+# Local Claude Code settings
+.claude/
+*.egg-info/
+build/

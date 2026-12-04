@@ -1,0 +1,25 @@
+[project]
+name = "arcade-mystery"
+version = "0.1.0"
+description = "Midnight Mansion game service (LangChain + LangGraph)"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "arcade-shared",
+    "fastapi>=0.165.1",
+    "httpx>=0.29.0",
+    "langchain-core>=1.9.0",
+    "langchain-google-genai>=4.5.4",
+    "langgraph>=1.2.25",
+    "langgraph-checkpoint-sqlite>=3.1.3",
+    "pydantic>=2.14.4",
+    "python-dotenv>=1.2.4",
+    "rank-bm25>=0.2.2",
+    "sse-starlette>=3.7.1",
+    "uvicorn>=0.55.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+arcade-shared = { path = "../shared", editable = true }

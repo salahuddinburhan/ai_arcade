@@ -1,0 +1,24 @@
+[project]
+name = "arcade-gateway"
+version = "0.1.0"
+description = "AI Arcade gateway: accounts, sessions, rate limits, leaderboards"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "arcade-shared",
+    "argon2-cffi>=25.1.0",
+    "email-validator>=2.4.0",
+    "fastapi>=0.165.1",
+    "httpx>=0.29.0",
+    "psycopg[binary]>=3.3.9",
+    "pyjwt>=2.15.1",
+    "python-dotenv>=1.2.4",
+    "redis>=8.2.0",
+    "sqlalchemy>=2.1.9",
+    "uvicorn>=0.55.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+arcade-shared = { path = "../shared", editable = true }

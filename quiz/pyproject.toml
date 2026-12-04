@@ -1,0 +1,20 @@
+[project]
+name = "arcade-quiz"
+version = "0.1.0"
+description = "Quiz Showdown game service (Google ADK)"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "arcade-shared",
+    "fastapi>=0.165.1",
+    "google-adk>=2.16.0",
+    "httpx>=0.29.0",
+    "pydantic>=2.14.4",
+    "python-dotenv>=1.2.4",
+    "uvicorn>=0.55.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+arcade-shared = { path = "../shared", editable = true }

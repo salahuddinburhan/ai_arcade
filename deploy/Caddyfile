@@ -1,0 +1,27 @@
+# HTTPS in front of the arcade. Caddy 2.11.9 or newer.
+# The only handler that touches requests is reverse_proxy. The redir and header
+# directives below only answer with a redirect or add a header. No file_server, rewrite,
+# file matcher or php_fastcgi is used.
+{
+	admin off
+	# The redirect below goes to the published port 3100, so turn off Caddy's own.
+	auto_https disable_redirects
+	# Browsers and curl send no SNI for an IP address; answer those with the 127.0.0.1 cert.
+	default_sni 127.0.0.1
+}
+
+# arcade.localhost is a name of its own, so HSTS covers the arcade and nothing else on
+# localhost. Browsers ignore HSTS for an IP address, so 127.0.0.1 is safe to serve too.
+https://arcade.localhost, https://127.0.0.1 {
+	tls internal
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	reverse_proxy web:3000
+}
+
+# Plain HTTP only ever redirects. 308 keeps the method, so nothing is processed over HTTP.
+http://arcade.localhost, http://127.0.0.1 {
+	redir https://{host}:3100{uri} 308
+}
