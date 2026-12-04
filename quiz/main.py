@@ -12,9 +12,13 @@ from shared.arcade import is_fake, setting
 
 @asynccontextmanager
 async def lifespan(app):
-    if not is_fake():
-        raise RuntimeError("The Quiz Showdown base requires LLM_PROVIDER=fake.")
-    app.state.shows = Shows(setting("QUIZ_DB_PATH", "quiz.sqlite"), FakePanel())
+    if is_fake():
+        panel = FakePanel()
+    else:
+        from quiz.adk_panel import AdkPanel   # Google ADK is only loaded for a real model
+
+        panel = AdkPanel()
+    app.state.shows = Shows(setting("QUIZ_DB_PATH", "quiz.sqlite"), panel)
     yield
 
 

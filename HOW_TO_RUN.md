@@ -1,6 +1,6 @@
 # How to run AI Arcade
 
-**All three games are playable: Midnight Mansion, Fridge Wars and Quiz Showdown.** By default they run in fake-model mode, with canned answers from the practice model, so you need no model API key. Midnight Mansion can also use a real model (Gemini): see [Using a real model](#using-a-real-model). You sign in, pick a game in the arcade, and play. Each game has its own leaderboard.
+**All three games are playable: Midnight Mansion, Fridge Wars and Quiz Showdown.** By default they run in fake-model mode, with canned answers from the practice model, so you need no model API key. Every game can also use a real model (Gemini): see [Using a real model](#using-a-real-model). You sign in, pick a game in the arcade, and play. Each game has its own leaderboard.
 
 There are two ways to run the arcade. Pick one; they both use port 3100, so run only one at a time.
 
@@ -383,7 +383,17 @@ Through the API page (Option B), use these routes:
 | Start the next round | `POST /games/quiz/games/{game_id}/action` | `{"action":"next","round":2}`. Rounds after the first wait with `current.waiting` set to `true` and no question; this shows the question and starts its 30 seconds. Answering a waiting round returns 409 |
 | Resume | `GET /games/quiz/games/{game_id}` | None. `current.seconds_left` shows the time remaining |
 
-Quiz Showdown runs its agents as plain Python behind the practice model, like the other two games. Google ADK is installed in `quiz/.venv` (Python 3.13) for when you connect a real model. Give a panel with the same methods as `quiz/panel.py` `FakePanel`. ADK's `ParallelAgent` fits the step where the host and contestants answer at the same time.
+With the practice model, Quiz Showdown runs `quiz/panel.py` `FakePanel`. With a real model it runs `quiz/adk_panel.py` `AdkPanel`: Google ADK agents on Gemini, with the host and the three contestants answering at the same time as one ADK Workflow (ADK 2's replacement for `ParallelAgent`).
+
+To look at the agents in the ADK dev UI, with a real model set in `.env` (see below):
+
+```sh
+cd quiz && uv run adk web .
+```
+
+Open http://127.0.0.1:8000, pick `quiz_agents`, and type a topic. You see one round: the writer, the code step that hides the key, the fact checker, then the host and contestants side by side.
+
+![The Quiz Showdown round in adk web: the writer, the code step that hides the key, the fact checker, then the host and contestants joined](docs/adk-web.jpg)
 
 ### Leaderboards
 
@@ -417,7 +427,7 @@ Open **Account** in the arcade's header to manage your account. Each change exce
 
 ## Using a real model
 
-Midnight Mansion can use Gemini through LangChain, and Fridge Wars through CrewAI. Quiz Showdown still uses the practice model. In Docker, Fridge Wars stays on the practice crew until each service gets its own image (CrewAI's Gemini client needs a different version of Google's library than the other games); run it with Option B to cook with the real model. Add these lines to `.env` (never commit it):
+Midnight Mansion can use Gemini through LangChain, Fridge Wars through CrewAI, and Quiz Showdown through Google ADK. In Docker, Fridge Wars stays on the practice crew until each service gets its own image (CrewAI's Gemini client needs a different version of Google's library than the other games); run it with Option B to cook with the real model. Add these lines to `.env` (never commit it):
 
 ```sh
 LLM_PROVIDER=gemini
@@ -425,7 +435,7 @@ LLM_MODEL=gemini-2.5-flash
 LLM_API_KEY=your-key-here
 ```
 
-Restart the Midnight Mansion service (Option B) or run `docker compose up -d --build` (Option A). Until Quiz Showdown is connected to Google ADK, Quiz Showdown still needs the practice model: in Option B start it with `LLM_PROVIDER=fake` in front of the command (`LLM_PROVIDER=fake uv run --project quiz …`); Docker already does this for you. Set `LLM_PROVIDER=fake` again, or remove it, to go back to the free practice model. The tests always use the practice model.
+Restart the game services (Option B) or run `docker compose up -d --build` (Option A). Set `LLM_PROVIDER=fake` again, or remove it, to go back to the free practice model. The tests always use the practice model.
 
 ## More
 

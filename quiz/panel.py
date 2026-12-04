@@ -2,8 +2,9 @@
 
 The question writer is the only agent that knows the answer. Code shuffles its options,
 keeps the key, and hands everyone else a PublicQuestion that has no key field at all.
-FakePanel is the practice model. A Google ADK panel can replace it by offering the same
-methods; ADK's ParallelAgent fits the fan-out in quiz/flow.py.
+FakePanel is the practice model. AdkPanel (quiz/adk_panel.py) offers the same methods on Google ADK,
+with the host and contestants run as one ADK Workflow (ParallelAgent is deprecated in ADK 2.x).
+FakePanel's professor looks its answers up in the practice bank, which only a practice model may do.
 """
 
 import time

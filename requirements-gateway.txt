@@ -21,7 +21,10 @@ sse-starlette
 # Fridge Wars. Only CrewAI's core here: its Gemini extra needs google-genai 1.x, which clashes with the
 # google-genai 3.x that LangChain and ADK need. So in this shared image Fridge Wars runs on the practice
 # crew; its own venv (kitchen/, with crewai[google-genai]) runs the real model. Fix 10 splits the images.
-crewai
+crewai>=1.15.49
+
+# Quiz Showdown. Google ADK shares google-genai 3.x with LangChain, so the quiz runs its real model here too.
+google-adk>=2.16.0   # 2.x has Workflow and JoinNode; unpinned, pip settles on 1.x
 
 # Match the uv-locked venvs. OpenTelemetry 1.46.0 changed get_logger(), which FastAPI 0.165.1's built-in
 # telemetry still calls the old way, so every request fails with 500. Lift this pin once FastAPI catches up.
