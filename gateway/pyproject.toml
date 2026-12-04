@@ -8,7 +8,7 @@ dependencies = [
     "argon2-cffi>=25.1.0",
     "email-validator>=2.4.0",
     "fastapi>=0.165.1",
-    "httpx>=0.29.0",
+    "httpx>=0.28.1",
     "psycopg[binary]>=3.3.9",
     "pyjwt>=2.15.1",
     "python-dotenv>=1.2.4",
@@ -25,6 +25,7 @@ arcade-shared = { path = "../shared", editable = true }
 
 [dependency-groups]
 dev = [
+    "crewai>=1.15.49",
     "langchain-core>=1.9.0",
     "langgraph>=1.2.25",
     "langgraph-checkpoint-sqlite>=3.1.3",

@@ -7,13 +7,17 @@ MAX_ATTEMPTS = 3
 MAX_INGREDIENTS = 12
 INGREDIENT_PATTERN = re.compile(r"[a-z][a-z' -]{0,28}[a-z]")
 BLOCKED_WORDS = {"ignore", "instruction", "score", "rating", "system", "prompt"}
+# Each allergy and the words that reveal it, in English and Malay. Code checks these; the model is never trusted to.
+# "kacang" also covers other beans and nuts, so a peanut allergy refuses those too: the safe side.
 ALLERGENS = {
-    "peanut": ("peanut", "peanuts", "groundnut", "groundnuts"),
-    "dairy": ("milk", "butter", "cheese", "cream", "whey"),
-    "egg": ("egg", "eggs", "albumen"),
+    "peanut": ("peanut", "peanuts", "groundnut", "groundnuts", "kacang"),
+    "dairy": ("milk", "butter", "cheese", "cream", "whey", "susu", "mentega", "keju"),
+    "egg": ("egg", "eggs", "albumen", "telur"),
     "sesame": ("sesame", "tahini"),
+    "shellfish": ("shrimp", "shrimps", "prawn", "prawns", "crab", "crabs", "lobster", "lobsters", "udang", "belacan"),
 }
-EXCEPTIONS = {"dairy": ("coconut milk", "coconut cream", "peanut butter")}
+# Words that contain an allergen word but are safe: coconut milk (santan, susu kelapa) has no dairy.
+EXCEPTIONS = {"dairy": ("coconut milk", "coconut cream", "peanut butter", "susu kelapa", "santan")}
 MAX_ALLERGIES = 6
 ALLERGY_PATTERN = re.compile(r"[a-z][a-z -]{0,28}[a-z]")
 

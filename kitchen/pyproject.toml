@@ -5,7 +5,7 @@ description = "Fridge Wars game service (CrewAI)"
 requires-python = ">=3.13,<3.14"
 dependencies = [
     "arcade-shared",
-    "crewai>=1.15.49",
+    "crewai[google-genai]>=1.15.49",
     "fastapi>=0.165.1",
     "httpx>=0.28.1",
     "pydantic>=2.12.5",

@@ -20,6 +20,8 @@ x-python: &python
 x-game-env: &game-env
   LLM_PROVIDER: ${LLM_PROVIDER:-fake}
   INTERNAL_SECRET: ${INTERNAL_SECRET:?Set INTERNAL_SECRET in .env}
+  CREWAI_DISABLE_TELEMETRY: "true"
+  CREWAI_TRACING_ENABLED: "false"
 
 services:
   caddy:
@@ -100,7 +102,7 @@ services:
     command: ["uvicorn", "kitchen.main:app", "--host", "0.0.0.0", "--port", "8302"]
     environment:
       <<: *game-env
-      LLM_PROVIDER: fake   # practice crew only until CrewAI is connected (Fix 2)
+      LLM_PROVIDER: fake   # the shared image has CrewAI without its Gemini client; real model in Docker comes with Fix 10
       KITCHEN_DB_PATH: /data/kitchen.sqlite
     volumes:
       - game-data:/data

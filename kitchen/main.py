@@ -5,18 +5,16 @@ from typing import Annotated, Literal
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from kitchen.crew import FakeCrew
+from kitchen.crew import CrewAICrew, FakeCrew
 from kitchen.games import GameError, Kitchen
 from shared.arcade import is_fake, setting
 
 
 @asynccontextmanager
 async def lifespan(app):
-    if not is_fake():
-        raise RuntimeError("The Fridge Wars base requires LLM_PROVIDER=fake.")
     app.state.kitchen = Kitchen(
         setting("KITCHEN_DB_PATH", "kitchen.sqlite"),
-        FakeCrew(),
+        FakeCrew() if is_fake() else CrewAICrew(),
         step_seconds=float(setting("KITCHEN_STEP_SECONDS", "0.6")),
     )
     try:

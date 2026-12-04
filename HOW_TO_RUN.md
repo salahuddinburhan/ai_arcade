@@ -365,7 +365,7 @@ Through the API page (Option B), use these routes:
 | Cook | `POST /games/kitchen/games/{game_id}/action` | `{"action":"cook","ingredients":["rice","tomato","spinach"],"allergies":["dairy"]}` |
 | Watch progress | `GET /games/kitchen/games/{game_id}` | None. `status` goes from `cooking` to `served`, `refused` or `failed` |
 
-Fridge Wars runs the crew as plain Python agents behind the practice model. CrewAI is installed in `kitchen/.venv` (Python 3.13) but not used yet; a real crew will have the same four methods as `kitchen/crew.py` `FakeCrew`. `KITCHEN_STEP_SECONDS` (default `0.6`) slows each step so the progress is visible.
+Fridge Wars runs as a CrewAI Flow (`kitchen/flow.py`): `inspect_pantry`, then `cook` (chef, then nutritionist), then `check_and_judge`, which serves, refuses or sends the dish back for a redo. With the practice model the agents are `FakeCrew`; with a real model they are CrewAI agents on Gemini (`CrewAICrew`). Allergies can be written in English or Malay (for example `udang` or `belacan` for shellfish, `susu` for dairy); `santan` (coconut milk) is not dairy. `KITCHEN_STEP_SECONDS` (default `0.6`) slows each step so the progress is visible.
 
 ### Quiz Showdown
 
@@ -417,7 +417,7 @@ Open **Account** in the arcade's header to manage your account. Each change exce
 
 ## Using a real model
 
-Midnight Mansion can use Gemini through LangChain. Fridge Wars and Quiz Showdown still use the practice model. Add these lines to `.env` (never commit it):
+Midnight Mansion can use Gemini through LangChain, and Fridge Wars through CrewAI. Quiz Showdown still uses the practice model. In Docker, Fridge Wars stays on the practice crew until each service gets its own image (CrewAI's Gemini client needs a different version of Google's library than the other games); run it with Option B to cook with the real model. Add these lines to `.env` (never commit it):
 
 ```sh
 LLM_PROVIDER=gemini
@@ -425,7 +425,7 @@ LLM_MODEL=gemini-2.5-flash
 LLM_API_KEY=your-key-here
 ```
 
-Restart the Midnight Mansion service (Option B) or run `docker compose up -d --build` (Option A). Until Fridge Wars and Quiz Showdown are connected to their frameworks, they still need the practice model: in Option B start them with `LLM_PROVIDER=fake` in front of the command (for example `LLM_PROVIDER=fake uv run --project kitchen …`); Docker already does this for you. Set `LLM_PROVIDER=fake` again, or remove it, to go back to the free practice model. The tests always use the practice model.
+Restart the Midnight Mansion service (Option B) or run `docker compose up -d --build` (Option A). Until Quiz Showdown is connected to Google ADK, Quiz Showdown still needs the practice model: in Option B start it with `LLM_PROVIDER=fake` in front of the command (`LLM_PROVIDER=fake uv run --project quiz …`); Docker already does this for you. Set `LLM_PROVIDER=fake` again, or remove it, to go back to the free practice model. The tests always use the practice model.
 
 ## More
 

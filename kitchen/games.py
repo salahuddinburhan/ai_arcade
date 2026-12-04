@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from kitchen.crew import ModelError
 from kitchen.flow import cook_dish
+from kitchen.llm import flush_events
 from kitchen.rules import clean_allergies, clean_ingredients
 from shared.logs import log_event, new_request_id
 
@@ -98,6 +99,7 @@ class Kitchen:
         except Exception:
             logging.getLogger("arcade").exception("Kitchen job %s crashed", game_id)
             status, result = "failed", {"reason": "The kitchen hit a problem. Nothing was served."}
+        flush_events()   # every model call of this job is recorded before the job counts as finished
         self._update(game_id, lambda state: finish(state, status, result))
         log_event("kitchen", logging.INFO, "job_finished", request_id, game="kitchen", game_id=game_id, outcome=status)
 
