@@ -61,7 +61,7 @@ services:
     <<: *python
     # The gateway is not published; only the web container reaches it, so it may trust
     # the X-Forwarded-For header that the web container sets.
-    command: ["uvicorn", "gateway.main:app", "--host", "0.0.0.0", "--port", "8300", "--forwarded-allow-ips", "*"]
+    command: ["uvicorn", "gateway.main:app", "--host", "0.0.0.0", "--port", "8300", "--no-access-log", "--forwarded-allow-ips", "*"]
     environment:
       <<: *game-env
       DATABASE_URL: postgresql+psycopg://arcade:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/arcade
@@ -91,7 +91,7 @@ services:
 
   mystery:
     <<: *python
-    command: ["uvicorn", "mystery.main:app", "--host", "0.0.0.0", "--port", "8301"]
+    command: ["uvicorn", "mystery.main:app", "--host", "0.0.0.0", "--port", "8301", "--no-access-log"]
     environment:
       <<: *game-env
       LLM_MODEL: ${LLM_MODEL:-}
@@ -102,7 +102,7 @@ services:
 
   kitchen:
     <<: *python
-    command: ["uvicorn", "kitchen.main:app", "--host", "0.0.0.0", "--port", "8302"]
+    command: ["uvicorn", "kitchen.main:app", "--host", "0.0.0.0", "--port", "8302", "--no-access-log"]
     environment:
       <<: *game-env
       LLM_PROVIDER: fake   # the shared image has CrewAI without its Gemini client; real model in Docker comes with Fix 10
@@ -112,7 +112,7 @@ services:
 
   quiz:
     <<: *python
-    command: ["uvicorn", "quiz.main:app", "--host", "0.0.0.0", "--port", "8303"]
+    command: ["uvicorn", "quiz.main:app", "--host", "0.0.0.0", "--port", "8303", "--no-access-log"]
     environment:
       <<: *game-env
       LLM_MODEL: ${LLM_MODEL:-}

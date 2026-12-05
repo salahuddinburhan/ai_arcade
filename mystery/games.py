@@ -7,6 +7,7 @@ valid IDs) is checked here in code before the graph runs.
 
 from contextlib import contextmanager
 import json
+import logging
 import sqlite3
 from threading import Lock
 from uuid import uuid4
@@ -17,6 +18,8 @@ from langgraph.types import Command
 from mystery.case import MAX_QUESTIONS, PUBLIC, ROOMS, SUSPECTS, WEAPONS
 from mystery.graph import build_graph
 from mystery.llm import ModelError
+from shared import tracing
+from shared.logs import log_event
 
 MODEL_FAILED = "The suspect stares blankly. Try again."
 FINISHED = ("won", "lost")
@@ -139,10 +142,16 @@ class Cases:
             except ModelError as error:
                 # Nothing from the failed step was saved, so the case is exactly as it was.
                 raise GameError(MODEL_FAILED, 503) from error
-            return view(game_id, self._state(game_id))
+            state = self._state(game_id)
+            if state["status"] in FINISHED:
+                log_event("game_finished", logging.INFO, game="mystery", game_id=game_id, outcome=state["status"])
+            return view(game_id, state)
 
     def _run(self, game_id, graph_input, on_token):
-        config = self.config(game_id)
+        # With tracing on, the case is one Langfuse session and this step one trace of prompts and replies.
+        callbacks = tracing.langchain_callbacks()
+        config = {**self.config(game_id), "callbacks": callbacks,
+                  "metadata": {"langfuse_session_id": game_id}} if callbacks else self.config(game_id)
         if on_token is None:
             self.graph.invoke(graph_input, config)
             return

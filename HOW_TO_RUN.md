@@ -250,10 +250,10 @@ Open **five terminals** in the project folder. Start each game service in its ow
 
 | Terminal | Command |
 | --- | --- |
-| Midnight Mansion | `uv run --project mystery python -m uvicorn mystery.main:app --host 127.0.0.1 --port 8301` |
-| Fridge Wars | `uv run --project kitchen python -m uvicorn kitchen.main:app --host 127.0.0.1 --port 8302` |
-| Quiz Showdown | `uv run --project quiz python -m uvicorn quiz.main:app --host 127.0.0.1 --port 8303` |
-| Gateway | `uv run --project gateway python -m uvicorn gateway.main:app --host 127.0.0.1 --port 8300` |
+| Midnight Mansion | `uv run --project mystery python -m uvicorn mystery.main:app --host 127.0.0.1 --port 8301 --no-access-log` |
+| Fridge Wars | `uv run --project kitchen python -m uvicorn kitchen.main:app --host 127.0.0.1 --port 8302 --no-access-log` |
+| Quiz Showdown | `uv run --project quiz python -m uvicorn quiz.main:app --host 127.0.0.1 --port 8303 --no-access-log` |
+| Gateway | `uv run --project gateway python -m uvicorn gateway.main:app --host 127.0.0.1 --port 8300 --no-access-log` |
 | Arcade app | `cd web && npm start` |
 
 For development, run `cd web && npm run dev` instead of `npm start`: pages reload as you edit them. Set `NUXT_GATEWAY_URL` if the gateway is not at `http://127.0.0.1:8300`.

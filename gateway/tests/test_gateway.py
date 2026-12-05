@@ -104,6 +104,50 @@ class GatewayTests(unittest.TestCase):
                 "action": "search", "room": "r2",
             }).status_code, 409)
 
+    def test_one_request_id_follows_a_click_into_the_game(self):
+        import json
+
+        import httpx
+
+        from mystery import llm
+        from mystery.main import app as mystery_app
+        from shared import recorder
+        from shared.logs import new_request_id
+
+        self.enterContext(patch.dict("os.environ", {
+            "LLM_PROVIDER": "fake",
+            "INTERNAL_SECRET": "local-integration-test-secret",
+            "MYSTERY_DB_PATH": str(self.directory / "mystery-ids.sqlite"),
+        }))
+        llm.reset_models()
+        self.addCleanup(llm.reset_models)
+        self.client.post("/auth/register", json=self.registration)
+        self.client.post("/auth/login", json=self.credentials)
+        self.enterContext(TestClient(mystery_app))
+        in_process = httpx.AsyncClient(transport=httpx.ASGITransport(app=mystery_app), base_url="http://mystery")
+        self.enterContext(patch.dict(app.state.clients, {"mystery": in_process}))
+        game_id = self.client.post("/games/mystery/games").json()["id"]
+
+        click = new_request_id()                      # what Nuxt sends for one click
+        with self.assertLogs("arcade", "INFO") as captured:
+            response = self.client.post(f"/games/mystery/games/{game_id}/action?debug=1", headers={"X-Request-Id": click},
+                                        json={"action": "ask", "suspect": "s2", "question": "Where were you?"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["X-Request-Id"], click)
+        events = [json.loads(line.split(":", 2)[2]) for line in captured.output if '"event"' in line]
+        mine = [event for event in events if event["request_id"] == click]
+        self.assertEqual({(event["service"], event["event"]) for event in mine}, {
+            ("gateway", "request"), ("mystery", "request"), ("mystery", "model_call")})
+        gateway_line = next(event for event in mine if event["service"] == "gateway")
+        self.assertEqual(gateway_line["path"], f"/games/mystery/games/{game_id}/action")   # no query string
+        self.assertTrue(gateway_line["player_id"].startswith("AQ-"))
+        self.assertNotIn(self.credentials["email"], "\n".join(captured.output))
+        self.assertEqual(recorder.CALLS[-1]["request_id"], click)
+
+        forged = self.client.get("/me", headers={"X-Request-Id": "req_not-valid\nforged"})
+        self.assertTrue(forged.headers["X-Request-Id"].startswith("req_"))
+        self.assertNotIn("forged", forged.headers["X-Request-Id"])
+
     def test_mystery_stream_is_forwarded_and_model_failure_message_reaches_the_player(self):
         import httpx
 

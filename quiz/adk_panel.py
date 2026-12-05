@@ -205,6 +205,9 @@ class AdkPanel:
         self.llm = model if model is not None else gemini()
         self.model = model_name(self.llm)
         self.calls = CallRecorder(self.llm)
+        from shared import tracing
+
+        tracing.instrument("google_adk")   # only with TRACING_ENABLED=true
 
     def _one(self, agent, state):
         reply = run_sync(run_node(agent, state, [agent.name]))[agent.name]

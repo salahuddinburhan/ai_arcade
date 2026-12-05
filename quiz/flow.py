@@ -11,6 +11,7 @@ import logging
 
 from quiz.panel import CONTESTANTS, Check, HostLine, ModelError, Pick, PublicQuestion, WrittenQuestion, validated
 from quiz.rules import shuffled
+from shared.logs import log_event
 from shared.recorder import carry   # worker threads keep the request's call context
 
 MAX_REWRITES = 2
@@ -30,13 +31,14 @@ def write_question(panel, topic, asked):
             public = PublicQuestion(question=written.question, options=options)
             check = validated(Check, panel.check(public.model_copy(deep=True)))
         except ModelError:
-            log.warning("Quiz question rejected", exc_info=True)
+            log_event("safety_check_failed", logging.WARNING, game="quiz", step="question_writer", reason="wrong_shape")
             continue
         except Exception:
             log.exception("Quiz writer or fact checker failed")
             continue
         if check.ok:
             return public, key, check.note
+        log_event("safety_check_failed", logging.WARNING, game="quiz", step="fact_checker", reason="question_not_ok")
     return None
 
 

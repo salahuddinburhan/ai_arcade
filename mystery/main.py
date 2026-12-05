@@ -12,7 +12,8 @@ from mystery.case import MAX_QUESTION_LENGTH
 from mystery.games import Cases, GameError
 from shared.arcade import setting
 from shared.guard import clean_input
-from shared.recorder import calls_for
+from shared.logs import install
+from shared.recorder import calls_for, carry
 from shared.service import TOKENS_HEADER, Tags, send_tokens
 
 
@@ -26,6 +27,7 @@ async def lifespan(app):
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+install(app, "mystery")   # request ID from the gateway, JSON logs
 
 
 class Question(BaseModel):
@@ -97,7 +99,7 @@ def get(request: Request, game_id: str, owner: Owner):
 
 @app.post("/games/{game_id}/action")
 def action(request: Request, response: Response, game_id: str, move: Move, owner: Owner, tags: Tags):
-    with calls_for(owner, **tags) as calls:
+    with calls_for(owner, game_id=game_id, **tags) as calls:
         try:
             case = request.app.state.cases.action(owner, game_id, move)
         except GameError as error:
@@ -130,7 +132,7 @@ async def ask_stream(request: Request, game_id: str, ask: StreamedAsk, owner: Ow
         loop.call_soon_threadsafe(queue.put_nowait, (event, data))
 
     def work():
-        with calls_for(owner, **tags) as calls:
+        with calls_for(owner, game_id=game_id, **tags) as calls:
             try:
                 case = cases.action(owner, game_id, move, on_token=lambda text: put("token", text))
             except GameError as error:
@@ -144,7 +146,7 @@ async def ask_stream(request: Request, game_id: str, ask: StreamedAsk, owner: Ow
         put(*outcome)
 
     async def events():
-        task = loop.run_in_executor(None, work)
+        task = loop.run_in_executor(None, carry(work))   # keeps the request ID in the worker thread
         while True:
             event, data = await queue.get()
             yield {"event": event, "data": data}

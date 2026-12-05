@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from kitchen.crew import CrewAICrew, FakeCrew
 from kitchen.games import FINISHED, GameError, Kitchen
 from shared.arcade import is_fake, setting
+from shared.logs import install
 from shared.recorder import calls_for
 from shared.service import Tags, send_tokens
 
@@ -26,6 +27,7 @@ async def lifespan(app):
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+install(app, "kitchen")   # request ID from the gateway, JSON logs
 
 
 class Cook(BaseModel):
@@ -71,7 +73,7 @@ def get(request: Request, response: Response, game_id: str, owner: Owner):
 
 @app.post("/games/{game_id}/action")
 def action(request: Request, game_id: str, move: Cook, owner: Owner, tags: Tags):
-    with calls_for(owner, **tags):
+    with calls_for(owner, game_id=game_id, **tags):
         return guarded(lambda: request.app.state.kitchen.action(owner, game_id, move))
 
 

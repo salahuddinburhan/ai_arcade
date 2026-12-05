@@ -2,6 +2,7 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
+import logging
 import secrets
 import smtplib
 
@@ -16,6 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from gateway import accounts, db, games, leaderboard, sessions
 from gateway.limits import DailyBudget, RateLimiter
 from shared.arcade import setting
+from shared.logs import install, log_event
 
 
 
@@ -39,6 +41,8 @@ async def lifespan(app):
 
 
 app = FastAPI(lifespan=lifespan)
+# One JSON `request` line per request (method, path, status, latency, Game ID; never the query string).
+install(app, "gateway", player=lambda request: getattr(request.state, "player_id", None))
 
 
 class LoginInput(BaseModel):
@@ -95,10 +99,16 @@ def load_user(connection, email):
 def current_session(
     connection=Depends(session), token: str | None = Cookie(default=None, alias=sessions.ACCESS_COOKIE)
 ):
-    return sessions.authenticate(connection, token)
+    try:
+        return sessions.authenticate(connection, token)
+    except HTTPException as error:
+        if token:   # a missing cookie is just a signed-out page; a bad one is worth a line
+            log_event("auth_failed", logging.WARNING, reason="bad_or_expired_token", status=error.status_code)
+        raise
 
 
-def current_player(signed_in=Depends(current_session)):
+def current_player(request: Request, signed_in=Depends(current_session)):
+    request.state.player_id = signed_in[0].game_id   # for the request log line
     return signed_in[0]
 
 
@@ -123,6 +133,7 @@ async def private_responses(request, call_next):
 
 @app.exception_handler(RequestValidationError)
 async def invalid_request(request, error):
+    log_event("input_rejected", logging.INFO, path=request.url.path, status=422, reason="validation")
     return JSONResponse({"detail": "Check the fields and try again."}, status_code=422)
 
 
@@ -152,6 +163,7 @@ def register(payload: Registration, request: Request, connection=Depends(session
         connection.add(user)
         connection.commit()
     except accounts.AccountError as error:
+        log_event("input_rejected", logging.INFO, path="/auth/register", status=400, reason="account_rules")
         raise HTTPException(400, str(error)) from error
     except IntegrityError as error:
         connection.rollback()
@@ -172,6 +184,7 @@ def login(payload: LoginInput, request: Request, response: Response, connection=
     try:
         accounts.verify_login(payload.password, user.password_hash if user else None)
     except accounts.AccountError:
+        log_event("auth_failed", logging.WARNING, reason="wrong_email_or_password", status=401)
         limiter.take("login", key)
         raise HTTPException(401, accounts.LOGIN_ERROR) from None
     sessions.issue(connection, response, user)

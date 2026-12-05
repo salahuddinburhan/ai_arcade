@@ -7,7 +7,10 @@ from uuid import uuid4
 from fastapi import HTTPException
 from redis import Redis
 
+import logging
+
 from shared.arcade import setting
+from shared.logs import log_event
 
 LIMITS = {
     "login": (5, 900),
@@ -49,6 +52,7 @@ class RateLimiter:
             args=[seconds * 1000, limit, uuid4().hex, int(count)],
         )
         if wait:
+            log_event("rate_limited", logging.WARNING, rule=rule)
             raise HTTPException(
                 429,
                 "Too many requests. Please wait a moment.",
@@ -94,6 +98,7 @@ class DailyBudget:
 
     def check(self, who):
         if self.used(who) > self.limit():
+            log_event("rate_limited", logging.WARNING, rule="daily_budget")
             raise HTTPException(
                 429,
                 "Daily limit reached. Come back tomorrow.",

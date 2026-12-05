@@ -14,7 +14,10 @@ from crewai.flow.flow import Flow, listen, or_, router, start
 from pydantic import BaseModel, Field
 
 from kitchen.crew import Pantry, Recipe, Review, Verdict, validated
+import logging
+
 from kitchen.rules import MAX_ATTEMPTS, PASS_SCORE, unsafe
+from shared.logs import log_event
 
 
 def recipe_text(recipe):
@@ -88,6 +91,8 @@ class CookingFlow(Flow[CookState]):
         self._progress("check_and_judge", "Checking allergies, then the critic tastes the dish.")
         hits = unsafe(recipe_text(recipe), state.allergies)
         if hits:
+            log_event("safety_check_failed", logging.WARNING, game="kitchen", step="check_and_judge",
+                      reason="allergen_in_recipe")
             state.result = refuse(
                 f"The dish contains {', '.join(hits)}, which is on your allergy list. Nothing was served.",
                 recipe=state.recipe, attempts=state.attempts,

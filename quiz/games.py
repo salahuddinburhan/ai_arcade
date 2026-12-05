@@ -10,6 +10,7 @@ until the player sends "next". So reading a round's reveal never costs time on t
 
 from contextlib import contextmanager
 import json
+import logging
 import sqlite3
 import time
 from uuid import uuid4
@@ -17,6 +18,8 @@ from uuid import uuid4
 from quiz.flow import run_panel, write_question
 from quiz.panel import CONTESTANTS
 from quiz.rules import ANSWER_SECONDS, ROUNDS, clean_topic, in_time, score
+from shared import tracing
+from shared.logs import log_event
 
 PLAYERS = ("you", *CONTESTANTS)
 
@@ -129,10 +132,12 @@ class Shows:
     def open_round(self, state, number, start):
         asked = [item["question"] for item in state["history"] if not item["skipped"]]
         while number <= ROUNDS:
-            written = write_question(self.panel, state["topic"], asked)
+            with tracing.trace(f"quiz round {number}", session_id=state["id"], game_id=state["id"], round=number):
+                written = write_question(self.panel, state["topic"], asked)   # one trace per round
+                if written:
+                    host, picks = run_panel(self.panel, written[0])
             if written:
                 public, key, note = written
-                host, picks = run_panel(self.panel, public)
                 state["current"] = {
                     "number": number,
                     "question": public.question,
@@ -149,6 +154,8 @@ class Shows:
         best = max(state["scores"].values())
         winners = [player for player in PLAYERS if state["scores"][player] == best]
         state["result"] = {"winners": winners, "you_won": "you" in winners}
+        log_event("game_finished", logging.INFO, game="quiz", game_id=state["id"],
+                  outcome="won" if "you" in winners else "lost")
         return {}
 
     def view(self, state):

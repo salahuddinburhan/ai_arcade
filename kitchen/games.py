@@ -13,7 +13,8 @@ from kitchen.crew import ModelError
 from kitchen.flow import cook_dish
 from kitchen.llm import flush_events
 from kitchen.rules import clean_allergies, clean_ingredients
-from shared.logs import log_event, new_request_id
+from shared import tracing
+from shared.logs import log_event
 from shared.recorder import carry, current
 
 FINISHED = {"served", "refused", "failed"}
@@ -31,6 +32,7 @@ class Kitchen:
         self.crew = crew
         self.step_seconds = step_seconds
         self.jobs = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="kitchen-job")
+        tracing.instrument("crewai")   # only with TRACING_ENABLED=true
         # The call context of each game's job (player, run tag, tokens), until its tokens are reported.
         self.usage = {}
         self._usage_lock = Lock()
@@ -106,10 +108,10 @@ class Kitchen:
         return calls.take_tokens() if calls is not None else None
 
     def _run(self, game_id, ingredients, allergies):
-        calls = current()
-        request_id = (calls and calls.request_id) or new_request_id()
+        # carry() gave this thread the context of the click that ordered the dish: its request ID and run tag.
         try:
-            result = cook_dish(self.crew, ingredients, allergies, lambda step, text: self._progress(game_id, step, text))
+            with tracing.trace("kitchen job", session_id=game_id, game_id=game_id):   # one trace per job
+                result = cook_dish(self.crew, ingredients, allergies, lambda step, text: self._progress(game_id, step, text))
             status = result.pop("outcome")
         except ModelError as error:
             status, result = "failed", {"reason": f"{error} Nothing was served."}
@@ -118,7 +120,9 @@ class Kitchen:
             status, result = "failed", {"reason": "The kitchen hit a problem. Nothing was served."}
         flush_events()   # every model call of this job is recorded before the job counts as finished
         self._update(game_id, lambda state: finish(state, status, result))
-        log_event("kitchen", logging.INFO, "job_finished", request_id, game="kitchen", game_id=game_id, outcome=status)
+        if status == "failed":
+            log_event("job_failed", logging.WARNING, game="kitchen", game_id=game_id, outcome=status)
+        log_event("game_finished", logging.INFO, game="kitchen", game_id=game_id, outcome=status)
 
     def _progress(self, game_id, step, text):
         self._update(game_id, lambda state: state["progress"].append({"step": step, "text": text}))

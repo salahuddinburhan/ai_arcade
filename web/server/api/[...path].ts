@@ -18,7 +18,7 @@ const ALLOWED: Record<string, RegExp[]> = {
     STREAMED,
   ],
 }
-const PASSED_BACK = ['content-type', 'retry-after', 'cache-control']
+const PASSED_BACK = ['content-type', 'retry-after', 'cache-control', 'x-request-id']
 // report.py tags each measured game (`base-07`); the gateway checks the tag again before using it.
 const RUN_TAG = /^[a-z]+-\d{2}$/
 
@@ -29,7 +29,11 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404, statusMessage: 'Not found' })
   }
   const config = useRuntimeConfig(event)
+  // One request ID per click. The gateway logs it, passes it to the game, and every log line and
+  // model-call row of this click carries it. It goes back to the page as X-Request-Id.
+  const requestId = 'req_' + crypto.randomUUID().replaceAll('-', '')
   const headers: Record<string, string> = {
+    'X-Request-Id': requestId,
     // The browser's address: the socket's, or the one Caddy put in X-Forwarded-For when
     // Caddy is trusted. Never a header the browser itself sent.
     'X-Forwarded-For': getRequestIP(event, { xForwardedFor: config.trustProxy === true }) ?? '127.0.0.1',

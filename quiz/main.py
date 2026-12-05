@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from quiz.games import GameError, Shows
 from quiz.panel import FakePanel
 from shared.arcade import is_fake, setting
+from shared.logs import install
 from shared.recorder import calls_for
 from shared.service import TOKENS_HEADER, Tags, send_tokens
 
@@ -25,6 +26,7 @@ async def lifespan(app):
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+install(app, "quiz")   # request ID from the gateway, JSON logs
 
 
 class Topic(BaseModel):
@@ -78,7 +80,7 @@ def get(request: Request, game_id: str, owner: Owner):
 
 @app.post("/games/{game_id}/action")
 def action(request: Request, response: Response, game_id: str, move: Move, owner: Owner, tags: Tags):
-    with calls_for(owner, **tags) as calls:
+    with calls_for(owner, game_id=game_id, **tags) as calls:
         try:
             show = request.app.state.shows.action(owner, game_id, move)
         except GameError as error:

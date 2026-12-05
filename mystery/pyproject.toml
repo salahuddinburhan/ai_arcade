@@ -23,3 +23,8 @@ package = false
 
 [tool.uv.sources]
 arcade-shared = { path = "../shared", editable = true }
+
+[dependency-groups]
+tracing = [
+    "langfuse>=5.3.0",
+]

@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
 from shared.arcade import setting
-from shared.logs import new_request_id
+from shared.logs import current_request_id, new_request_id
 from shared.recorder import clean_run_tag
 from shared.service import TOKENS_HEADER
 
@@ -43,7 +43,8 @@ def internal_headers(user, request=None):
     headers = {
         "X-Internal-Secret": setting("INTERNAL_SECRET"),
         "X-Player-ID": str(user.id),
-        "X-Request-ID": new_request_id(),
+        # The click's request ID (from Nuxt, or made by the gateway), so one click can be followed everywhere.
+        "X-Request-ID": current_request_id() or new_request_id(),
     }
     # A run tag (report.py) is passed on only if it looks like `baseline-07`; games stamp it on recorder rows.
     run_tag = clean_run_tag(request.headers.get("X-Run-Tag")) if request is not None else None

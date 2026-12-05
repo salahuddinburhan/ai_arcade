@@ -12,7 +12,9 @@ from threading import Lock
 # whatever .env says, unless a developer deliberately turns them on.
 os.environ.setdefault("CREWAI_DISABLE_TELEMETRY", "true")
 os.environ.setdefault("CREWAI_TRACING_ENABLED", "false")
-os.environ.setdefault("OTEL_SDK_DISABLED", "true")
+if os.environ.get("TRACING_ENABLED", "").lower() not in ("1", "true", "yes"):
+    # Our own Langfuse traces (shared/tracing.py) use OpenTelemetry; otherwise it stays off.
+    os.environ.setdefault("OTEL_SDK_DISABLED", "true")
 
 from crewai.events import (  # noqa: E402  (the settings above must come first)
     LLMCallCompletedEvent,

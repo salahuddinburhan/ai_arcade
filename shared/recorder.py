@@ -18,6 +18,7 @@ from threading import Lock
 import time
 
 from shared.arcade import setting
+from shared.logs import current_request_id, log_event
 
 # The columns report.py writes, in order. player, request_id and run_tag are internal only.
 COLUMNS = (
@@ -40,6 +41,7 @@ class CallContext:
     player: str | None = None
     request_id: str | None = None
     run_tag: str | None = None
+    game_id: str | None = None
     calls: int = 0
     tokens: int = 0
     _lock: Lock = field(default_factory=Lock, repr=False, compare=False)
@@ -78,9 +80,9 @@ def run_number(run_tag):
 
 
 @contextmanager
-def calls_for(player=None, request_id=None, run_tag=None, context=None):
+def calls_for(player=None, request_id=None, run_tag=None, context=None, game_id=None):
     """Stamp every model call made inside this block (and in threads it starts with `carry`)."""
-    context = context or CallContext(player, clean_request_id(request_id), clean_run_tag(run_tag))
+    context = context or CallContext(player, clean_request_id(request_id), clean_run_tag(run_tag), game_id)
     token = _current.set(context)
     try:
         yield context
@@ -136,11 +138,16 @@ def record(game, step, started, input_tokens, output_tokens, model, outcome="ok"
         "retries": retries,
         "model": model,
         "player": context.player if context else None,
-        "request_id": context.request_id if context else None,
+        "request_id": (context.request_id if context else None) or current_request_id(),
         "run_tag": run_tag,
     }
     if context:
         context.add(input_tokens + output_tokens)
+    # One log line per model call: numbers only, never the prompt or the reply.
+    log_event("model_call", logging.INFO if outcome == "ok" else logging.WARNING, request_id=entry["request_id"],
+              game=game, game_id=context.game_id if context else None, step=step, model=model, input_tokens=input_tokens, output_tokens=output_tokens,
+              latency_ms=round(entry["latency_s"] * 1000, 1), cost_usd=entry["cost_usd"], outcome=outcome,
+              retries=retries)
     with _lock:
         CALLS.append(entry)
         try:
