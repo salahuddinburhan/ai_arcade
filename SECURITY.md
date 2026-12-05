@@ -99,10 +99,10 @@ IP 172.21.0.1.63466 > 172.21.0.9.443: Flags [P.], length 301
 
 Searching every packet for the password found it in 1 packet on port 80 and in 0 of the packets on port 443. (Some port 443 packets in the file are the capture container downloading `tcpdump` from the Alpine mirror.)
 
-**Wireshark screenshots.** The brief asks for screenshots. Open `security/signin-capture.pcap` in Wireshark and save two:
+**Wireshark screenshots.** Open `security/signin-capture.pcap` in Wireshark (it was captured with `tcpdump -i any`, so Wireshark shows *Linux cooked capture* frames; that is expected) and save two:
 
-1. Filter `http.request.method == "POST"`, select the login packet and expand *JavaScript Object Notation* so the password shows. Save as `security/http-capture.png`.
-2. Filter `tcp.port == 443 && tls.app_data`, select an *Application Data* packet so the encrypted bytes show. Save as `security/https-capture.png`.
+1. Display filter `http.request.method == "POST"`: one packet, `POST /api/auth/login` from `172.21.0.1` to `172.21.0.9:80`. In the details pane expand *JavaScript Object Notation* down to the `password` member, so `capture-demo-17621` shows in the details and in the bytes pane. Saved as `security/http-capture.png`.
+2. Display filter `tcp.port == 63466 && tls`: the same sign-in sent to `https://127.0.0.1:3100`, from `172.21.0.1:63466` to `172.21.0.9:443`. Select an *Application Data* packet and expand *Transport Layer Security*: the bytes are encrypted and `Edit > Find Packet` for the password finds nothing. Saved as `security/https-capture.png`. (The filter leaves out the capture container's own download from the Alpine mirror, which is also on port 443.)
 
 ![Sign-in over HTTP: password readable](security/http-capture.png)
 
@@ -112,16 +112,40 @@ To capture the browser instead of curl, run the Compose stack, start Wireshark o
 
 ## 5. Advisories and audits
 
+Checked on 5 December 2026. Each service has its own venv and lock file (Fix 0), so each is audited on its own:
+`uv export` writes the exact locked versions (all dependency groups, including the optional `tracing` group),
+then `pip-audit --no-deps` checks them against the PyPI/OSV advisory database.
+
 | Tool | Version | What we found | What we did |
 | --- | --- | --- | --- |
 | Caddy | 2.11.9 (pinned `caddy:2.11.9-alpine`) | The 2026 advisories hit `file_server`, `rewrite`, the `file` matcher, `php_fastcgi` (fixed in 2.11.8), hop-by-hop headers through the proxy (fixed in 2.11.5), and a Windows-only `file_server` bug (fixed in 2.11.4) | Pinned 2.11.9, the first release after all of them. We use only `reverse_proxy`, so most of them would not apply anyway. Admin API off, data kept in a named volume rather than `./caddy` |
-| Python packages | `requirements-gateway.txt` | `pip-audit -r requirements-gateway.txt`: **No known vulnerabilities found** | None needed |
-| Nuxt and npm packages | Nuxt 4.7.1 | `npm audit` first found 1 high and 9 moderate entries, all in build-time tools, none in the shipped server bundle (`.output`). High: `tar` 7.5.24 via `@mapbox/node-pre-gyp` (symlink and extraction escapes, fixed only in tar 8). Moderate: `minimatch` 10.2.6 via `archiver` → `readdir-glob` (denial of service through glob patterns). The fix `npm audit` offered was to downgrade Nuxt to 4.6.3 | Added `overrides` in `web/package.json`: `tar` to `^8.1.2` and `minimatch` under `readdir-glob` to `^11.0.10`. Rebuilt and retested: the build passes, the end-to-end check passes, and **`npm audit` finds 0 vulnerabilities**. Remove the overrides once Nuxt ships fixed versions |
-| FastAPI, uvicorn, SQLAlchemy | from `requirements-gateway.txt` | Covered by `pip-audit` above | — |
+| Gateway packages | `gateway/uv.lock`: 149 packages (FastAPI 0.165.1, Starlette 1.10.0, uvicorn 0.55.0, SQLAlchemy 2.1.9, PyJWT 2.15.1, argon2-cffi 25.1.0, plus the test-only game frameworks) | `pip-audit`: **No known vulnerabilities found** | None needed |
+| Midnight Mansion packages | `mystery/uv.lock`: 73 packages (LangGraph 1.2.25, langchain-core 1.9.0, langgraph-checkpoint 4.3.2, langgraph-checkpoint-sqlite 3.1.3, langchain-google-genai 4.5.4, Langfuse 5.3.0) | `pip-audit`: **No known vulnerabilities found** | None needed |
+| Fridge Wars packages | `kitchen/uv.lock`: 135 packages (CrewAI 1.15.49 with its Gemini client, google-genai 1.65.0, OpenTelemetry SDK 1.45, Langfuse 5.3.0) | `pip-audit`: **No known vulnerabilities found** | None needed. CrewAI pins google-genai 1.65 while LangChain and ADK need 3.x: separate venvs (and, from Fix 10, separate images) keep each service on the version it needs |
+| Quiz Showdown packages | `quiz/uv.lock`: 66 packages (google-adk 2.16.0, google-genai 3.7.0, Langfuse 5.3.0) | `pip-audit`: **No known vulnerabilities found** | None needed |
+| LangChain / LangGraph advisories | as above | Read the advisories for `langgraph` (4), `langchain-core` (18), `langgraph-checkpoint` (6) and `langgraph-checkpoint-sqlite` (9) on GitHub/OSV. The ones that matter here: unsafe deserialization when loading checkpoints (fixed in langgraph 1.0.10 and langgraph-checkpoint 4.1.1), SQL injection through SQLite store and checkpoint filters (fixed in langgraph-checkpoint-sqlite 3.0.1 and 3.1.1–3.1.3), prompt template injection and incomplete f-string validation (fixed in langchain-core 1.0.7 and 1.2.28), unsafe deserialization of attacker-controlled data (langchain-core 1.3.3) | Every locked version is at or past each fix. Also by design: checkpoints are written only by our own graph into the service's own SQLite file, never loaded from players; we use no prompt templates built from player text (the question goes in as a JSON value); and no LangGraph server or SDK streaming is exposed |
+| CrewAI advisories | 1.15.49 | No published advisories for `crewai` in GitHub/OSV | Telemetry and CrewAI's cloud tracing are switched off in code (`kitchen/llm.py`), whatever `.env` says |
+| Google ADK advisories | 2.16.0 | One advisory (GHSA-rg7c-g689-fr3x): code injection and missing authentication in the ADK **web server**, in 1.7.0 to 1.28.1 and 2.0.0a1 to 2.0.0a2 | 2.16.0 is past the fix. The game service never starts ADK's web server; `adk web` is a developer tool we run only on `127.0.0.1` to look at the agents |
+| Nuxt and npm packages | Nuxt 4.7.1 | `npm audit` first found 1 high and 9 moderate entries, all in build-time tools, none in the shipped server bundle (`.output`). High: `tar` 7.5.24 via `@mapbox/node-pre-gyp` (symlink and extraction escapes, fixed only in tar 8). Moderate: `minimatch` 10.2.6 via `archiver` → `readdir-glob` (denial of service through glob patterns). The fix `npm audit` offered was to downgrade Nuxt to 4.6.3 | Added `overrides` in `web/package.json`: `tar` to `^8.1.2` and `minimatch` under `readdir-glob` to `^11.0.10`. Re-run on 5 December 2026: **`npm audit` finds 0 vulnerabilities**. Remove the overrides once Nuxt ships fixed versions |
 
 Rerun before handing in:
 
 ```sh
 (cd web && npm audit)
-docker run --rm -v "$PWD/requirements-gateway.txt:/r.txt:ro" python:3.13-slim sh -c "pip install -q pip-audit && pip-audit -r /r.txt"
+for service in gateway mystery kitchen quiz; do
+  uv export --project $service --no-hashes --format requirements-txt --no-emit-project --all-groups \
+    | grep -v '^-e' > /tmp/$service-requirements.txt
+  uvx pip-audit -r /tmp/$service-requirements.txt --no-deps --disable-pip
+done
 ```
+
+## 6. Inside Docker
+
+Inside Docker every service listens on `0.0.0.0`, but only on the private compose network, which is not
+reachable from outside the Docker host. On the host, only the page port is published, and only on
+`127.0.0.1`: `127.0.0.1:3100` (plain HTTP, the default) or, with the `https` profile, Caddy on
+`127.0.0.1:3443`. The three game services are also published on `127.0.0.1:8301`–`8303`, so the grader can
+check that a direct call without the internal secret gets **403**; they answer nothing without the secret
+and the player ID that only the gateway sends. The gateway, Postgres and Redis are not published at all.
+No container is privileged, uses host networking or mounts the Docker socket, and nothing outside the
+repository is mounted.
