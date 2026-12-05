@@ -29,12 +29,17 @@ done
 HOST=127.0.0.1 PORT=3100 nohup node web/.output/server/index.mjs > logs/web.out 2>&1 &
 echo $! > data/web.pid
 
+# Wait for every part: the games load their AI frameworks (CrewAI is the slowest) after the page is up.
+HEALTH="http://127.0.0.1:8301/health http://127.0.0.1:8302/health http://127.0.0.1:8303/health
+http://127.0.0.1:8300/health http://127.0.0.1:3100/api/health"
 printf "Starting"
-for i in $(seq 120); do
-  if curl -sf http://127.0.0.1:3100/api/health >/dev/null; then
+for i in $(seq 180); do
+  ready=yes
+  for url in $HEALTH; do curl -sf "$url" >/dev/null || { ready=no; break; }; done
+  if [ $ready = yes ]; then
     echo; echo "AI Arcade is running at http://127.0.0.1:3100  (stop: scripts/stop.sh)"; exit 0
   fi
   printf "."; sleep 1
 done
-echo; echo "The arcade did not start in 2 minutes. See logs/*.out" >&2
+echo; echo "The arcade did not start in 3 minutes. See logs/*.out" >&2
 exit 1
