@@ -9,7 +9,7 @@ import time
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
 
-from shared.arcade import is_fake, llm_settings, setting, thinking_budget
+from shared.arcade import is_fake, llm_settings, setting, thinking
 from shared.recorder import record
 
 GAME = "mystery"
@@ -43,7 +43,7 @@ def get_llm(step):
                 google_api_key=settings["LLM_API_KEY"],
                 timeout=30,
                 max_retries=1,
-                thinking_budget=thinking_budget(),
+                **thinking(settings["LLM_MODEL"]),
             )
     return _models[step]
 

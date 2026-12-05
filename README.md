@@ -236,7 +236,7 @@ Each service has its own image and venv, so all three can use the real model, in
 
 ```sh
 LLM_PROVIDER=gemini
-LLM_MODEL=gemini-2.5-flash
+LLM_MODEL=gemini-3.5-flash-lite
 LLM_API_KEY=your-key-here
 PRICE_INPUT_PER_M=0.30
 PRICE_OUTPUT_PER_M=2.50

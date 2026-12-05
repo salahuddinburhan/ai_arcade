@@ -23,6 +23,16 @@ class SettingTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     setting("JWT_SECRET")
 
+    def test_thinking_is_off_by_default_or_minimal_on_gemini_3(self):
+        from shared.arcade import thinking
+
+        with patch.dict(os.environ, {"LLM_THINKING_BUDGET": ""}):
+            self.assertEqual(thinking("gemini-2.5-flash"), {"thinking_budget": 0})
+            self.assertEqual(thinking("gemini-3.5-flash-lite"), {"thinking_level": "minimal"})
+        with patch.dict(os.environ, {"LLM_THINKING_BUDGET": "-1"}):
+            self.assertEqual(thinking("gemini-2.5-flash"), {"thinking_budget": -1})
+            self.assertEqual(thinking("gemini-3.5-flash-lite"), {})
+
 
 if __name__ == "__main__":
     unittest.main()

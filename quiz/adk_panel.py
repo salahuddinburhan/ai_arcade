@@ -129,7 +129,7 @@ def make_agent(name, instruction, schema, model, calls, isolated=True):
     from google.adk.agents import LlmAgent
     from google.genai import types
 
-    from shared.arcade import thinking_budget
+    from shared.arcade import thinking
 
     return LlmAgent(
         name=name,
@@ -140,7 +140,7 @@ def make_agent(name, instruction, schema, model, calls, isolated=True):
         output_key=name,
         generate_content_config=types.GenerateContentConfig(
             temperature=TEMPERATURES[name],
-            thinking_config=types.ThinkingConfig(thinking_budget=thinking_budget())),
+            thinking_config=types.ThinkingConfig(**thinking(model_name(model)))),
         before_model_callback=calls.before,
         after_model_callback=calls.after,
         on_model_error_callback=calls.error,

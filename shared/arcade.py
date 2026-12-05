@@ -1,4 +1,5 @@
 import os
+import re
 
 try:
     from dotenv import load_dotenv
@@ -47,6 +48,19 @@ def thinking_budget():
     """Gemini's thinking tokens per call. 0 (the default) turns thinking off: the games need short replies,
     and thinking tokens are billed as output. -1 lets the model decide."""
     return int(setting("LLM_THINKING_BUDGET", "0"))
+
+
+def thinking(model):
+    """Thinking settings for a Gemini model, as keyword arguments for its ThinkingConfig.
+
+    Gemini 2.5 takes a token budget (0 = off). Gemini 3 and later take a level instead and cannot turn
+    thinking off, so a budget of 0 becomes their lowest level, "minimal". Any other budget leaves Gemini 3
+    at its own default."""
+    budget = thinking_budget()
+    found = re.search(r"gemini-(\d+)", model or "")
+    if found and int(found.group(1)) >= 3:
+        return {"thinking_level": "minimal"} if budget == 0 else {}
+    return {"thinking_budget": budget}
 
 
 def is_fake():
