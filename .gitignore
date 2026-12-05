@@ -32,3 +32,6 @@ STUDENT_BRIEF.md
 .claude/
 *.egg-info/
 build/
+
+# Model-call rows (recorder), read by report.py
+data/calls/

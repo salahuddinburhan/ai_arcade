@@ -4,7 +4,7 @@ import hmac
 import json
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
 from sse_starlette.sse import EventSourceResponse
 
@@ -12,6 +12,8 @@ from mystery.case import MAX_QUESTION_LENGTH
 from mystery.games import Cases, GameError
 from shared.arcade import setting
 from shared.guard import clean_input
+from shared.recorder import calls_for
+from shared.service import TOKENS_HEADER, Tags, send_tokens
 
 
 @asynccontextmanager
@@ -94,18 +96,23 @@ def get(request: Request, game_id: str, owner: Owner):
 
 
 @app.post("/games/{game_id}/action")
-def action(request: Request, game_id: str, move: Move, owner: Owner):
-    try:
-        return request.app.state.cases.action(owner, game_id, move)
-    except GameError as error:
-        raise HTTPException(error.status, str(error)) from error
+def action(request: Request, response: Response, game_id: str, move: Move, owner: Owner, tags: Tags):
+    with calls_for(owner, **tags) as calls:
+        try:
+            case = request.app.state.cases.action(owner, game_id, move)
+        except GameError as error:
+            headers = {TOKENS_HEADER: str(calls.tokens)} if calls.calls else None
+            raise HTTPException(error.status, str(error), headers=headers) from error
+    send_tokens(response, calls.tokens if calls.calls else None)
+    return case
 
 
 @app.post("/games/{game_id}/ask/stream")
-async def ask_stream(request: Request, game_id: str, ask: StreamedAsk, owner: Owner):
+async def ask_stream(request: Request, game_id: str, ask: StreamedAsk, owner: Owner, tags: Tags):
     """Ask a suspect and stream the reply word by word as Server-Sent Events.
 
-    Events: `token` (a piece of the reply), then `done` (the whole case, as /action returns it) or
+    Events: `token` (a piece of the reply), then `usage` (the model tokens used, for the gateway's
+    daily budget; the gateway removes it), then `done` (the whole case, as /action returns it) or
     `error` (a message for the player; the case is unchanged). The move runs to the end in a worker
     thread even if the player closes the page, so the saved case is never left half-done.
     """
@@ -123,13 +130,18 @@ async def ask_stream(request: Request, game_id: str, ask: StreamedAsk, owner: Ow
         loop.call_soon_threadsafe(queue.put_nowait, (event, data))
 
     def work():
-        try:
-            case = cases.action(owner, game_id, move, on_token=lambda text: put("token", text))
-            put("done", json.dumps(case))
-        except GameError as error:
-            put("error", json.dumps({"status": error.status, "detail": str(error)}))
-        except Exception:
-            put("error", json.dumps({"status": 500, "detail": "Midnight Mansion could not complete the request."}))
+        with calls_for(owner, **tags) as calls:
+            try:
+                case = cases.action(owner, game_id, move, on_token=lambda text: put("token", text))
+            except GameError as error:
+                outcome = ("error", json.dumps({"status": error.status, "detail": str(error)}))
+            except Exception:
+                outcome = ("error", json.dumps({"status": 500, "detail": "Midnight Mansion could not complete the request."}))
+            else:
+                outcome = ("done", json.dumps(case))
+        if calls.calls:
+            put("usage", json.dumps({"tokens": calls.tokens}))
+        put(*outcome)
 
     async def events():
         task = loop.run_in_executor(None, work)

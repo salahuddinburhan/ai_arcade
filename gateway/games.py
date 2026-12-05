@@ -1,5 +1,6 @@
 """Forward signed-in players' game requests to the game services."""
 
+import json
 import logging
 import re
 
@@ -9,6 +10,9 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
 from shared.arcade import setting
+from shared.logs import new_request_id
+from shared.recorder import clean_run_tag
+from shared.service import TOKENS_HEADER
 
 log = logging.getLogger("arcade")
 
@@ -35,11 +39,31 @@ def limit_rule(method, path):
     return "poll" if method == "GET" else "action"
 
 
-def internal_headers(user):
-    return {
+def internal_headers(user, request=None):
+    headers = {
         "X-Internal-Secret": setting("INTERNAL_SECRET"),
         "X-Player-ID": str(user.id),
+        "X-Request-ID": new_request_id(),
     }
+    # A run tag (report.py) is passed on only if it looks like `baseline-07`; games stamp it on recorder rows.
+    run_tag = clean_run_tag(request.headers.get("X-Run-Tag")) if request is not None else None
+    if run_tag:
+        headers["X-Run-Tag"] = run_tag
+    return headers
+
+
+def is_model_action(method, path):
+    return method == "POST" and path.endswith(("/action", "/ask/stream"))
+
+
+def count_tokens(request, user, response):
+    """Add what the game says this response cost to the player's daily budget. The header stops here."""
+    try:
+        tokens = int(response.headers.get(TOKENS_HEADER, "0"))
+    except ValueError:
+        log.warning("A game sent an unreadable %s header", TOKENS_HEADER)
+        return
+    request.app.state.budget.add(user.id, tokens)
 
 
 def refuse_failed(name, response):
@@ -59,13 +83,17 @@ def refuse_failed(name, response):
 
 async def forward(request: Request, user, game, method, path, *, move=None):
     request.app.state.limiter.take(limit_rule(method, path), user.id)
+    if is_model_action(method, path):
+        request.app.state.budget.check(user.id)
     name = SERVICES[game]["name"]
     try:
-        response = await request.app.state.clients[game].request(method, path, json=move, headers=internal_headers(user))
+        response = await request.app.state.clients[game].request(
+            method, path, json=move, headers=internal_headers(user, request))
     except httpx.TimeoutException as error:
         raise HTTPException(504, f"{name} took too long to respond.") from error
     except httpx.RequestError as error:
         raise HTTPException(503, f"{name} is unavailable.") from error
+    count_tokens(request, user, response)   # a kitchen poll reports what its cooking job used
     refuse_failed(name, response)
     reply = response.json()
     try:
@@ -82,9 +110,10 @@ async def forward_stream(request: Request, user, game, path, *, move):
     come back as normal status codes; once it starts, the game sends its own `error` event.
     """
     request.app.state.limiter.take("action", user.id)
+    request.app.state.budget.check(user.id)
     name = SERVICES[game]["name"]
     client = request.app.state.clients[game]
-    outgoing = client.build_request("POST", path, json=move, headers=internal_headers(user))
+    outgoing = client.build_request("POST", path, json=move, headers=internal_headers(user, request))
     try:
         response = await client.send(outgoing, stream=True)
     except httpx.TimeoutException as error:
@@ -98,11 +127,35 @@ async def forward_stream(request: Request, user, game, path, *, move):
         finally:
             await response.aclose()
     return StreamingResponse(
-        response.aiter_raw(),
+        without_usage(response.aiter_raw(), lambda tokens: request.app.state.budget.add(user.id, tokens)),
         media_type="text/event-stream",
         headers={"X-Accel-Buffering": "no"},
         background=BackgroundTask(response.aclose),
     )
+
+
+USAGE_EVENT = re.compile(rb"^event: ?usage\r?$", re.MULTILINE)
+USAGE_DATA = re.compile(rb"^data: ?(\{.*\})\r?$", re.MULTILINE)
+EVENT_END = re.compile(rb"\r\n\r\n|\n\n|\r\r")
+
+
+async def without_usage(chunks, count):
+    """Pass a game's Server-Sent Events through, one whole event at a time, except its `usage` event:
+    that one is counted against the daily budget and never reaches the browser."""
+    buffer = b""
+    async for chunk in chunks:
+        buffer += chunk
+        while match := EVENT_END.search(buffer):
+            event, buffer = buffer[:match.end()], buffer[match.end():]
+            if USAGE_EVENT.search(event):
+                try:
+                    count(int(json.loads(USAGE_DATA.search(event).group(1))["tokens"]))
+                except (AttributeError, ValueError, KeyError, TypeError):
+                    log.warning("A game sent an unreadable usage event")
+                continue
+            yield event
+    if buffer:
+        yield buffer
 
 
 async def forget_player(request: Request, user):

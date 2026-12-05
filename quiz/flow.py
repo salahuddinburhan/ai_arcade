@@ -11,6 +11,7 @@ import logging
 
 from quiz.panel import CONTESTANTS, Check, HostLine, ModelError, Pick, PublicQuestion, WrittenQuestion, validated
 from quiz.rules import shuffled
+from shared.recorder import carry   # worker threads keep the request's call context
 
 MAX_REWRITES = 2
 AGENT_SECONDS = 20
@@ -66,7 +67,7 @@ def reply(future, shape):
 def fanned_out(panel, public):
     """A panel with fan_out() (ADK: one workflow, joined) asks all four agents in a single call."""
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="quiz-panel") as pool:
-        future = pool.submit(panel.fan_out, public.model_copy(deep=True))
+        future = pool.submit(carry(panel.fan_out), public.model_copy(deep=True))
         try:
             raw = future.result(timeout=AGENT_SECONDS)
         except FutureTimeout:
@@ -85,8 +86,8 @@ def run_panel(panel, public):
         line, answers = fanned_out(panel, public)
     else:
         with ThreadPoolExecutor(max_workers=1 + len(CONTESTANTS), thread_name_prefix="quiz-panel") as pool:
-            host = pool.submit(panel.host, public.model_copy(deep=True))
-            picks = {name: pool.submit(panel.answer, name, public.model_copy(deep=True)) for name in CONTESTANTS}
+            host = pool.submit(carry(panel.host), public.model_copy(deep=True))
+            picks = {name: pool.submit(carry(panel.answer), name, public.model_copy(deep=True)) for name in CONTESTANTS}
             line = reply(host, HostLine)
             answers = {name: reply(future, Pick) for name, future in picks.items()}
     return (line.line if line else DEFAULT_HOST), {

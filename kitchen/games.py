@@ -5,6 +5,7 @@ from contextlib import contextmanager
 import json
 import logging
 import sqlite3
+from threading import Lock
 import time
 from uuid import uuid4
 
@@ -13,6 +14,7 @@ from kitchen.flow import cook_dish
 from kitchen.llm import flush_events
 from kitchen.rules import clean_allergies, clean_ingredients
 from shared.logs import log_event, new_request_id
+from shared.recorder import carry, current
 
 FINISHED = {"served", "refused", "failed"}
 
@@ -29,6 +31,9 @@ class Kitchen:
         self.crew = crew
         self.step_seconds = step_seconds
         self.jobs = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="kitchen-job")
+        # The call context of each game's job (player, run tag, tokens), until its tokens are reported.
+        self.usage = {}
+        self._usage_lock = Lock()
         with self.connection() as connection:
             connection.execute(
                 "CREATE TABLE IF NOT EXISTS games (id TEXT PRIMARY KEY, owner TEXT NOT NULL, "
@@ -86,11 +91,23 @@ class Kitchen:
             state.update(status="cooking", ingredients=ingredients, allergies=allergies)
             state["progress"].append({"step": "queued", "text": "Your order is with the kitchen."})
             self._save(connection, state)
-        self.jobs.submit(self._run, game_id, ingredients, allergies)
+        calls = current()
+        if calls is not None:
+            with self._usage_lock:
+                self.usage[game_id] = calls
+        # The job runs after this request has returned; carry() keeps its run tag and player.
+        self.jobs.submit(carry(self._run), game_id, ingredients, allergies)
         return state
 
+    def take_tokens(self, game_id, finished):
+        """Tokens the game's job used since the last poll, or None if it made no model call since."""
+        with self._usage_lock:
+            calls = self.usage.pop(game_id, None) if finished else self.usage.get(game_id)
+        return calls.take_tokens() if calls is not None else None
+
     def _run(self, game_id, ingredients, allergies):
-        request_id = new_request_id()
+        calls = current()
+        request_id = (calls and calls.request_id) or new_request_id()
         try:
             result = cook_dish(self.crew, ingredients, allergies, lambda step, text: self._progress(game_id, step, text))
             status = result.pop("outcome")

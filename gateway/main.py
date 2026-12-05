@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from gateway import accounts, db, games, leaderboard, sessions
-from gateway.limits import RateLimiter
+from gateway.limits import DailyBudget, RateLimiter
 from shared.arcade import setting
 
 
@@ -25,6 +25,7 @@ async def lifespan(app):
     db.Base.metadata.create_all(engine)
     app.state.sessions = sessions
     app.state.limiter = RateLimiter()
+    app.state.budget = DailyBudget(app.state.limiter.redis)
     app.state.boards = leaderboard.Boards(sessions)
     try:
         async with AsyncExitStack() as stack:

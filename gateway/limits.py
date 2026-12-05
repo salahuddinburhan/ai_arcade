@@ -1,5 +1,7 @@
-"""An atomic sliding window shared by gateway workers."""
+"""An atomic sliding window and the daily model budget, shared by gateway workers through Redis."""
 
+from datetime import datetime, timedelta, timezone
+import math
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -52,3 +54,57 @@ class RateLimiter:
                 "Too many requests. Please wait a moment.",
                 headers={"Retry-After": str(wait)},
             )
+
+
+BUDGET_SECONDS = 2 * 24 * 3600   # a day's counter is kept for two days, then Redis drops it
+DEFAULT_DAILY_TOKENS = 200_000
+
+
+def seconds_to_midnight(now=None):
+    """Seconds until the next UTC midnight, when a new day's budget starts (at least 1)."""
+    now = now or datetime.now(timezone.utc)
+    midnight = datetime.combine(now.date() + timedelta(days=1), datetime.min.time(), timezone.utc)
+    return max(1, math.ceil((midnight - now).total_seconds()))
+
+
+class DailyBudget:
+    """Model tokens per player per UTC day (brief 4.2), shared by every gateway worker through Redis.
+
+    Game services report what a response cost in X-Tokens-Used; add() counts it. check() refuses the
+    next model action once the day's count is over DAILY_TOKEN_BUDGET.
+    """
+
+    def __init__(self, redis):
+        self.redis = redis
+
+    @staticmethod
+    def limit():
+        try:
+            return int(setting("DAILY_TOKEN_BUDGET", str(DEFAULT_DAILY_TOKENS)))
+        except ValueError:
+            return DEFAULT_DAILY_TOKENS
+
+    @staticmethod
+    def key(who, now=None):
+        day = (now or datetime.now(timezone.utc)).date().isoformat()
+        return f"arcade:budget:{who}:{day}"
+
+    def used(self, who):
+        return int(self.redis.get(self.key(who)) or 0)
+
+    def check(self, who):
+        if self.used(who) > self.limit():
+            raise HTTPException(
+                429,
+                "Daily limit reached. Come back tomorrow.",
+                headers={"Retry-After": str(seconds_to_midnight())},
+            )
+
+    def add(self, who, tokens):
+        if tokens <= 0:
+            return
+        key = self.key(who)
+        with self.redis.pipeline() as pipe:
+            pipe.incrby(key, tokens)
+            pipe.expire(key, BUDGET_SECONDS)
+            pipe.execute()

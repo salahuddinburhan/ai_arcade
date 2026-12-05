@@ -2,12 +2,14 @@ from contextlib import asynccontextmanager
 import hmac
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from quiz.games import GameError, Shows
 from quiz.panel import FakePanel
 from shared.arcade import is_fake, setting
+from shared.recorder import calls_for
+from shared.service import TOKENS_HEADER, Tags, send_tokens
 
 
 @asynccontextmanager
@@ -75,8 +77,15 @@ def get(request: Request, game_id: str, owner: Owner):
 
 
 @app.post("/games/{game_id}/action")
-def action(request: Request, game_id: str, move: Move, owner: Owner):
-    return guarded(lambda: request.app.state.shows.action(owner, game_id, move))
+def action(request: Request, response: Response, game_id: str, move: Move, owner: Owner, tags: Tags):
+    with calls_for(owner, **tags) as calls:
+        try:
+            show = request.app.state.shows.action(owner, game_id, move)
+        except GameError as error:
+            headers = {TOKENS_HEADER: str(calls.tokens)} if calls.calls else None
+            raise HTTPException(error.status, str(error), headers=headers) from error
+    send_tokens(response, calls.tokens if calls.calls else None)
+    return show
 
 
 @app.delete("/players/me", status_code=204)

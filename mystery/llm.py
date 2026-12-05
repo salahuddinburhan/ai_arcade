@@ -9,7 +9,7 @@ import time
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
 
-from shared.arcade import is_fake, llm_settings
+from shared.arcade import is_fake, llm_settings, setting
 from shared.recorder import record
 
 GAME = "mystery"
@@ -48,7 +48,8 @@ def get_llm(step):
 
 
 def model_name():
-    return "fake" if is_fake() else llm_settings()["LLM_MODEL"]
+    """Never raises: a missing LLM_MODEL must still leave an error row, not lose it."""
+    return "fake" if is_fake() else setting("LLM_MODEL", "unset")
 
 
 def text_of(message):

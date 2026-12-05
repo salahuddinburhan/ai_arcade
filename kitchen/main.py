@@ -2,12 +2,14 @@ from contextlib import asynccontextmanager
 import hmac
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from kitchen.crew import CrewAICrew, FakeCrew
-from kitchen.games import GameError, Kitchen
+from kitchen.games import FINISHED, GameError, Kitchen
 from shared.arcade import is_fake, setting
+from shared.recorder import calls_for
+from shared.service import Tags, send_tokens
 
 
 @asynccontextmanager
@@ -58,13 +60,19 @@ def create(request: Request, owner: Owner):
 
 
 @app.get("/games/{game_id}")
-def get(request: Request, game_id: str, owner: Owner):
-    return guarded(lambda: request.app.state.kitchen.get(owner, game_id))
+def get(request: Request, response: Response, game_id: str, owner: Owner):
+    """The game. The cooking job calls the model after /action has returned, so its tokens are
+    reported here, on the next poll, as X-Tokens-Used."""
+    kitchen = request.app.state.kitchen
+    state = guarded(lambda: kitchen.get(owner, game_id))
+    send_tokens(response, kitchen.take_tokens(game_id, state["status"] in FINISHED))
+    return state
 
 
 @app.post("/games/{game_id}/action")
-def action(request: Request, game_id: str, move: Cook, owner: Owner):
-    return guarded(lambda: request.app.state.kitchen.action(owner, game_id, move))
+def action(request: Request, game_id: str, move: Cook, owner: Owner, tags: Tags):
+    with calls_for(owner, **tags):
+        return guarded(lambda: request.app.state.kitchen.action(owner, game_id, move))
 
 
 @app.delete("/players/me", status_code=204)

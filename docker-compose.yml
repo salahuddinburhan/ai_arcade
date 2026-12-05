@@ -22,6 +22,8 @@ x-game-env: &game-env
   INTERNAL_SECRET: ${INTERNAL_SECRET:?Set INTERNAL_SECRET in .env}
   CREWAI_DISABLE_TELEMETRY: "true"
   CREWAI_TRACING_ENABLED: "false"
+  PRICE_INPUT_PER_M: ${PRICE_INPUT_PER_M:-0}
+  PRICE_OUTPUT_PER_M: ${PRICE_OUTPUT_PER_M:-0}
 
 services:
   caddy:
@@ -65,6 +67,7 @@ services:
       DATABASE_URL: postgresql+psycopg://arcade:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/arcade
       REDIS_URL: redis://redis:6379/0
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      DAILY_TOKEN_BUDGET: ${DAILY_TOKEN_BUDGET:-200000}
       SITE_URL: https://arcade.localhost:3100
       MYSTERY_URL: http://mystery:8301
       KITCHEN_URL: http://kitchen:8302

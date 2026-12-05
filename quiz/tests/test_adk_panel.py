@@ -282,3 +282,19 @@ class AdkWebAgentTests(unittest.TestCase):
         self.assertEqual([who for who, _, _ in model.requests[:2]], ["question_writer", "fact_checker"])
         for name in ("fact_checker", "host", "rookie", "professor", "joker"):
             self.assertNotIn(KEY_FIELD, model.seen_by(name)[0])
+
+
+class AdkCallContextTests(unittest.TestCase):
+    """Fix 4: rows from every ADK agent, in every worker thread, carry the request's run tag."""
+
+    def test_a_whole_game_is_stamped_and_its_tokens_counted(self):
+        recorder.CALLS.clear()
+        model = StubGemini()
+        with TemporaryDirectory() as folder:
+            shows = Shows(f"{folder}/quiz.sqlite", AdkPanel(model), Clock())
+            game = shows.create("p1")
+            with recorder.calls_for("p1", None, "baseline-11") as calls:
+                shows.action("p1", game["id"], Move("topic", topic="General knowledge"))
+        self.assertEqual(len(recorder.CALLS), len(model.requests))
+        self.assertEqual({(row["player"], row["run"]) for row in recorder.CALLS}, {("p1", 11)})
+        self.assertEqual(calls.tokens, len(model.requests) * (120 + 15))

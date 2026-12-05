@@ -232,6 +232,45 @@ class StreamTests(unittest.TestCase):
         self.assertEqual(state["questions_used"], 1)
         self.assertEqual("".join(tokens), state["history"][-1]["text"])
 
+    def test_stream_sends_usage_before_the_case(self):
+        status, events = self.stream({"suspect": "s2", "question": "Where were you?"})
+        names = [event for event, _ in events]
+        self.assertEqual(names[-2:], ["usage", "done"])
+        self.assertEqual(json.loads(events[-2][1]), {"tokens": 0})   # the practice model reports no usage
+
+    def test_action_reports_tokens_and_stamps_the_run_tag(self):
+        class CountingModel:
+            def invoke(self, messages):
+                return AIMessage("Dust everywhere.", usage_metadata={"input_tokens": 40, "output_tokens": 9, "total_tokens": 49})
+
+        from shared import recorder
+
+        recorder.CALLS.clear()
+        llm._models["search_room"] = CountingModel()
+        headers = {**self.headers, "X-Run-Tag": "baseline-02", "X-Request-ID": "req_" + "c" * 32}
+        response = self.client.post(f"/games/{self.game_id}/action", json={"action": "search", "room": "r1"}, headers=headers)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.headers["X-Tokens-Used"], "49")
+        row = recorder.CALLS[-1]
+        self.assertEqual((row["step"], row["player"], row["run"], row["run_tag"], row["input_tokens"]),
+                         ("search_room", "p1", 2, "baseline-02", 40))
+        # A move that needs no model sends no header.
+        again = self.client.post(f"/games/{self.game_id}/action", json={"action": "search", "room": "r1"}, headers=headers)
+        self.assertNotIn("X-Tokens-Used", again.headers)
+
+    def test_missing_model_setting_still_leaves_an_error_row(self):
+        from shared import recorder
+
+        recorder.CALLS.clear()
+        llm.reset_models()
+        with patch.dict("os.environ", {"LLM_PROVIDER": "gemini", "LLM_MODEL": "", "LLM_API_KEY": ""}):   # empty = unset
+            response = self.client.post(f"/games/{self.game_id}/action", json={"action": "search", "room": "r1"}, headers=self.headers)
+        llm.reset_models()
+        self.assertEqual(response.status_code, 200)        # the atmosphere is decoration; the search still works
+        self.assertEqual([(row["step"], row["outcome"], row["model"]) for row in recorder.CALLS],
+                         [("search_room", "error", "unset")])
+        self.assertEqual(response.headers["X-Tokens-Used"], "0")
+
     def test_stream_refuses_bad_moves_before_streaming(self):
         self.assertEqual(self.stream({"suspect": "nobody", "question": "Hi?"})[0], 400)
         self.assertEqual(self.stream({"suspect": "s2", "question": "Hi?"}, {"X-Player-ID": "p1"})[0], 403)
