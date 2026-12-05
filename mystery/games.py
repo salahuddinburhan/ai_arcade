@@ -159,6 +159,11 @@ class Cases:
             if meta.get("langgraph_node") == "interrogate" and isinstance(chunk.content, str) and chunk.content:
                 on_token(chunk.content)
 
+    def ids(self, owner):
+        """The IDs of the player's games, newest last."""
+        with self.connection() as connection:
+            return [row[0] for row in connection.execute("SELECT id FROM cases WHERE owner = ? ORDER BY rowid", (owner,))]
+
     def forget(self, owner):
         with self.connection() as connection:
             ids = [row[0] for row in connection.execute("SELECT id FROM cases WHERE owner = ?", (owner,))]

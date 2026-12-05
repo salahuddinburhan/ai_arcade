@@ -17,9 +17,19 @@ DEFAULTS = {
 
 
 def setting(name, default=None):
+    """A setting from the environment, else from the file named by <NAME>_FILE (Docker secrets), else the default."""
     value = os.environ.get(name, "").strip()
     if value:
         return value
+    path = os.environ.get(f"{name}_FILE", "").strip()
+    if path:
+        try:
+            with open(path, encoding="utf-8") as file:
+                value = file.read().strip()
+        except OSError:
+            value = ""
+        if value:
+            return value
     if default is None:
         raise RuntimeError(f"{name} is not set. Add it to .env")
     return default

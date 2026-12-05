@@ -11,3 +11,15 @@ reports
 docker-compose.yml
 **/tests
 **/.venv
+logs
+data
+evals/results
+reports
+*.zip
+design
+security
+**/.venv
+.git
+# The mystery case files are code, not runtime data: keep them in the image.
+!mystery/data
+!mystery/data/**

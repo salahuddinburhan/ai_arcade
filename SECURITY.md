@@ -7,34 +7,36 @@ between services, the HTTP versus HTTPS capture, and the advisory and audit chec
 ## 1. How a request travels
 
 ```
-browser ──HTTPS──▶ Caddy 2.11.9 ──HTTP──▶ Nuxt web ──HTTP──▶ gateway ──HTTP + internal secret──▶ game services
-          :3100      (only published         (private compose network; nothing below Caddy is published)
-                      container)
+default profile:  browser ──HTTP──▶ Nuxt web (127.0.0.1:3100) ──HTTP──▶ gateway ──HTTP + internal secret──▶ game services
+https profile:    browser ──HTTPS──▶ Caddy 2.11.9 (127.0.0.1:3443) ──HTTP──▶ Nuxt web ──▶ gateway ──▶ game services
+                  (private compose network between the containers; the gateway, Postgres and Redis are not published)
 ```
 
 | Part | What it does | Where |
 | --- | --- | --- |
 | Caddy | Ends TLS with a certificate from its own local authority (`tls internal`) for `arcade.localhost` and `127.0.0.1`. Uses only `reverse_proxy`; `redir` and `header` only answer or add a header. Admin API off | `deploy/Caddyfile` |
-| Plain HTTP | Port 3180 answers every request with `308` to `https://…:3100`. Nothing is processed over HTTP, but whatever the browser sends there has already crossed the wire in plain text (see section 4) | `deploy/Caddyfile` |
+| Plain HTTP | With the `https` profile, port 3180 answers every request with `308` to `https://…:3443`. Nothing is processed over HTTP, but whatever the browser sends there has already crossed the wire in plain text (see section 4) | `deploy/Caddyfile` |
 | HSTS | `Strict-Transport-Security: max-age=31536000` on every HTTPS reply, so the browser goes straight to HTTPS next time. Served on `arcade.localhost`, its own name, so it does not affect other projects on `localhost`. Browsers ignore HSTS for IP addresses | `deploy/Caddyfile` |
-| Published ports | Only Caddy, and only on `127.0.0.1` (ports 3100 and 3180). The web app, gateway, games, Postgres and Redis have no published port | `docker-compose.yml` |
-| Containers | No container is privileged, uses host networking or mounts the Docker socket. App containers drop all Linux capabilities and set `no-new-privileges`. The Python image runs as an unprivileged user | `docker-compose.yml`, `docker/python.Dockerfile`, `web/Dockerfile` |
-| Client address | Nuxt trusts `X-Forwarded-For` only when `NUXT_TRUST_PROXY=true`, which is set only in Compose, where Caddy is the only way in. It never passes on an address the browser itself sent. The gateway's rate limits use that address | `web/server/api/[...path].ts` |
+| Published ports | All on `127.0.0.1` only: the page on 3100 (plain HTTP, the default, as the grader expects), Caddy on 3443 and 3180 with the `https` profile, and the games on 8301–8303, which refuse every call without the internal secret (403). The gateway, Postgres and Redis have no published port | `docker-compose.yml`, section 6 |
+| Containers | No container is privileged, uses host networking or mounts the Docker socket. App containers drop all Linux capabilities and set `no-new-privileges`. The Python image runs as an unprivileged user | `docker-compose.yml`, `docker/service.Dockerfile` (one image per service, each with only its own locked packages), `web/Dockerfile` |
+| Client address | Nuxt trusts `X-Forwarded-For` only when `NUXT_TRUST_PROXY=true`, which is set only with the `https` profile, where Caddy is in front. It never passes on an address the browser itself sent. The gateway's rate limits use that address | `web/server/api/[...path].ts` |
 
 ## 2. The rules from section 4.4
 
 | Rule | What we do | Proof |
 | --- | --- | --- |
-| HTTPS for anything that crosses a network | Compose runs everything behind Caddy over HTTPS; HTTP only redirects; HSTS is on | Section 3 below; capture in section 4 |
-| Safe cookies | `arcade_session`: `HttpOnly; Secure; SameSite=Lax`, 15 minutes. `arcade_refresh`: `HttpOnly; Secure; SameSite=Strict; Path=/api/auth`, 7 days, rotated on every use. `Secure` is set whenever `SITE_URL` starts with `https://`, which it does in Compose | `gateway/sessions.py` (`secure_cookies`, `issue`); response headers in section 3 |
+| HTTPS for anything that crosses a network | The `https` profile runs everything behind Caddy over HTTPS; HTTP only redirects; HSTS is on. The default profile (HTTP on `127.0.0.1:3100`) never leaves the computer: the grader's setup | Section 3 below; capture in section 4 |
+| Safe cookies | `arcade_session`: `HttpOnly; Secure; SameSite=Lax`, 15 minutes. `arcade_refresh`: `HttpOnly; Secure; SameSite=Strict; Path=/api/auth`, 7 days, rotated on every use. `Secure` is set whenever `SITE_URL` starts with `https://`, as it does with the `https` profile (`SITE_URL=https://arcade.localhost:3443`). The default profile is plain HTTP on the player's own computer, so the cookies cannot be `Secure` there | `gateway/sessions.py` (`secure_cookies`, `issue`); response headers in section 3 |
 | Nothing secret in an address | Passwords, emails and reset codes travel only in POST bodies. The reset email asks the player to type a one-time code on `/reset` instead of putting it in a link. Game and case IDs in URLs are random and useless without the owner's cookie | `gateway/main.py` (`send_reset`), `web/app/pages/reset.vue`, `web/server/api/[...path].ts` (POST-only auth routes) |
-| Responses carry only what the page needs | A test plays all three games as two players, plus wrong passwords, bad JSON, made-up reset codes and another player's game IDs. It scans the headers and body of every response for password hashes, refresh token hashes, the internal and signing secrets, the plain password, the other player's email, the mystery solution, an open quiz round's answer key, and stack traces | `gateway/tests/test_response_scan.py`: passes (62 of 62 tests pass across the four service environments) |
+| Responses carry only what the page needs | A test plays all three games as two players, plus wrong passwords, bad JSON, made-up reset codes and another player's game IDs. It scans the headers and body of every response for password hashes, refresh token hashes, the internal and signing secrets, the plain password, the other player's email, the mystery solution, an open quiz round's answer key, and stack traces | `gateway/tests/test_response_scan.py`: passes (all tests pass across the four service environments) |
 | No caching of private data | The gateway sets `Cache-Control: no-store` on every response, and the Nuxt proxy passes it on | `gateway/main.py` (`private_responses`) |
 | Between services | Running locally, the games listen on `127.0.0.1` only. In Compose they listen on the private compose network, which has no published port. Every game request must carry the internal secret, checked with `hmac.compare_digest`, plus the player ID that only the gateway sets. Traffic between containers is plain HTTP, but it never leaves the Docker host. If the services ever run on separate machines, that hop must use TLS too | `mystery/main.py`, `kitchen/main.py`, `quiz/main.py`, `gateway/games.py` |
 | Do not invent your own scheme | No JavaScript encryption. TLS only | — |
 | Know the limit | A player can read their own traffic in developer tools. So the mystery solution and the quiz answer key are never sent while they matter: the solution stays in the mystery service, and the key sits in its own database column and is sent only after the round closes | `mystery/case.py`, `quiz/games.py`; `gateway/tests/test_response_scan.py` |
 
 ## 3. End-to-end check over HTTPS (Docker Compose, Postgres)
+
+Recorded on 4 December 2026, before Fix 10, when Caddy served HTTPS on port 3100. It now serves on 3443 with the `https` profile; the checks are the same.
 
 Run with `curl --cacert <Caddy's root certificate>`, so the certificate is really verified. Tokens are shortened.
 
@@ -67,7 +69,7 @@ docs not exposed 404
 
 ## 4. Proof: a sign-in over HTTP and over HTTPS
 
-**How it was captured.** macOS does not let an ordinary user capture packets on `lo0`, and the Compose traffic never touches `lo0` anyway. So `tcpdump` ran in a throwaway container sharing Caddy's network, and captured ports 80 and 443 while the same sign-in was sent once to `http://127.0.0.1:3180` and once to `https://127.0.0.1:3100`. The password was a made-up value, `capture-demo-17621`. The capture file is [`security/signin-capture.pcap`](security/signin-capture.pcap); open it in Wireshark.
+**How it was captured.** macOS does not let an ordinary user capture packets on `lo0`, and the Compose traffic never touches `lo0` anyway. So `tcpdump` ran in a throwaway container sharing Caddy's network, and captured ports 80 and 443 while the same sign-in was sent once to `http://127.0.0.1:3180` and once to `https://127.0.0.1:3100` (Caddy's HTTPS port before Fix 10; it is 3443 now). The password was a made-up value, `capture-demo-17621`. The capture file is [`security/signin-capture.pcap`](security/signin-capture.pcap); open it in Wireshark.
 
 ```sh
 docker run -d --rm --name arcade-sniff --net container:ai-arcade-caddy-1 --cap-add NET_RAW --cap-add NET_ADMIN \

@@ -84,6 +84,18 @@ def from_gateway(
 Owner = Annotated[str, Depends(from_gateway)]
 
 
+@app.get("/health")
+def health():
+    """For Docker's healthcheck. Says nothing about any game, so it needs no secret."""
+    return {"status": "ok"}
+
+
+@app.get("/games")
+def list_games(request: Request, owner: Owner):
+    """The player's game IDs. Like every route but /health, it answers only the gateway (403 otherwise)."""
+    return {"ids": request.app.state.cases.ids(owner)}
+
+
 @app.post("/games", status_code=201)
 def create(request: Request, owner: Owner):
     return request.app.state.cases.create(owner)

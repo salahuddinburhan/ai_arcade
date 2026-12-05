@@ -139,6 +139,11 @@ class Kitchen:
             change(state)
             self._save(connection, state)
 
+    def ids(self, owner):
+        """The IDs of the player's games, newest last."""
+        with self.connection() as connection:
+            return [row[0] for row in connection.execute("SELECT id FROM games WHERE owner = ? ORDER BY rowid", (owner,))]
+
     def forget(self, owner):
         with self.connection() as connection:
             connection.execute("DELETE FROM games WHERE owner = ?", (owner,))

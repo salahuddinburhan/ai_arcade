@@ -1,37 +1,204 @@
-# The whole AI Arcade with one command:  docker compose up --build
-# Open https://arcade.localhost:3100. Plain http://arcade.localhost:3180 redirects there.
+# The whole AI Arcade with one command, no .env needed:  docker compose up --build
+# Then open http://localhost:3100  (the practice model unless LLM_PROVIDER=gemini is set).
+# HTTPS through Caddy:  SITE_URL=https://arcade.localhost:3443 NUXT_TRUST_PROXY=true docker compose --profile https up
 #
-# Only Caddy is published, and only on 127.0.0.1. Everything else talks on the private
-# compose network. No container is privileged, uses host networking or mounts the Docker
-# socket, and the only mount from the repository is the Caddyfile, read-only.
-# Secrets come from .env: JWT_SECRET, INTERNAL_SECRET and POSTGRES_PASSWORD.
+# Secrets: on first start `init-secrets` writes random JWT_SECRET, INTERNAL_SECRET, POSTGRES_PASSWORD and
+# DATABASE_URL into the `secrets` volume (or takes them from the environment / .env if set there). Services
+# read them as files (<NAME>_FILE). Published ports are on 127.0.0.1 only: the page (3100), Caddy with the
+# https profile (3443, 3180), and the games (8301-8303), which refuse any call without the internal secret.
+# No container is privileged, uses host networking or mounts the Docker socket; the only mounts from the
+# repository are the Caddyfile (read-only), logs/ and data/calls/.
 
 name: ai-arcade
 
 x-python: &python
-  build:
-    context: .
-    dockerfile: docker/python.Dockerfile
-  image: ai-arcade-python
   restart: unless-stopped
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
+  volumes:
+    - secrets:/run/arcade-secrets:ro
+    - ./logs:/app/logs
+    - ./data/calls:/app/data/calls
 
-x-game-env: &game-env
+x-secret-files: &secret-files
+  INTERNAL_SECRET: ${INTERNAL_SECRET:-}
+  INTERNAL_SECRET_FILE: /run/arcade-secrets/INTERNAL_SECRET
   LLM_PROVIDER: ${LLM_PROVIDER:-fake}
-  INTERNAL_SECRET: ${INTERNAL_SECRET:?Set INTERNAL_SECRET in .env}
-  CREWAI_DISABLE_TELEMETRY: "true"
-  CREWAI_TRACING_ENABLED: "false"
+  LLM_MODEL: ${LLM_MODEL:-}
+  LLM_API_KEY: ${LLM_API_KEY:-}
   PRICE_INPUT_PER_M: ${PRICE_INPUT_PER_M:-0}
   PRICE_OUTPUT_PER_M: ${PRICE_OUTPUT_PER_M:-0}
+  CREWAI_DISABLE_TELEMETRY: "true"
+  CREWAI_TRACING_ENABLED: "false"
+  TRACING_ENABLED: "false"
+
+x-healthy: &healthy
+  interval: 5s
+  timeout: 3s
+  retries: 30
 
 services:
-  caddy:
-    image: caddy:2.11.9-alpine
+  init-secrets:
+    build: &gateway-build
+      context: .
+      dockerfile: docker/service.Dockerfile
+      args: {SERVICE: gateway}
+    image: ai-arcade-gateway
+    user: "0"
+    restart: "no"
+    environment:
+      JWT_SECRET: ${JWT_SECRET:-}
+      INTERNAL_SECRET: ${INTERNAL_SECRET:-}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    volumes:
+      - secrets:/run/arcade-secrets
+    command:
+      - python
+      - -c
+      - |
+        import os, secrets, pathlib
+        folder = pathlib.Path("/run/arcade-secrets")
+        for name in ("JWT_SECRET", "INTERNAL_SECRET", "POSTGRES_PASSWORD"):
+            path = folder / name
+            if os.environ.get(name):
+                path.write_text(os.environ[name])
+            elif not path.exists():
+                path.write_text(secrets.token_hex(32))
+        password = (folder / "POSTGRES_PASSWORD").read_text().strip()
+        (folder / "DATABASE_URL").write_text(f"postgresql+psycopg://arcade:{password}@db:5432/arcade")
+        for path in folder.iterdir():
+            os.chown(path, 10001, 70)     # the arcade user; group 70 is postgres in the alpine image
+            path.chmod(0o440)
+        print("secrets ready")
+
+  web:
+    build: ./web
+    image: ai-arcade-web
     restart: unless-stopped
     ports:
-      - "127.0.0.1:3100:443"
-      - "127.0.0.1:3180:80"
+      - "127.0.0.1:${WEB_PORT:-3100}:3000"
+    environment:
+      NUXT_GATEWAY_URL: http://gateway:8300
+      # true only behind Caddy (https profile): then Caddy's X-Forwarded-For is the browser's address.
+      NUXT_TRUST_PROXY: ${NUXT_TRUST_PROXY:-false}
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      <<: *healthy
+    depends_on:
+      gateway:
+        condition: service_healthy
+
+  gateway:
+    <<: *python
+    build: *gateway-build
+    image: ai-arcade-gateway
+    # Not published: only the web container reaches it, so it may trust the web container's X-Forwarded-For.
+    command: ["uvicorn", "gateway.main:app", "--host", "0.0.0.0", "--port", "8300", "--no-access-log", "--forwarded-allow-ips", "*"]
+    environment:
+      <<: *secret-files
+      DATABASE_URL_FILE: /run/arcade-secrets/DATABASE_URL
+      JWT_SECRET: ${JWT_SECRET:-}
+      JWT_SECRET_FILE: /run/arcade-secrets/JWT_SECRET
+      REDIS_URL: redis://redis:6379/0
+      DAILY_TOKEN_BUDGET: ${DAILY_TOKEN_BUDGET:-200000}
+      SITE_URL: ${SITE_URL:-http://localhost:3100}
+      SMTP_HOST: ${SMTP_HOST:-localhost}
+      MYSTERY_URL: http://mystery:8301
+      KITCHEN_URL: http://kitchen:8302
+      QUIZ_URL: http://quiz:8303
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8300/health')"]
+      <<: *healthy
+    depends_on:
+      init-secrets: {condition: service_completed_successfully}
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      mystery: {condition: service_healthy}
+      kitchen: {condition: service_healthy}
+      quiz: {condition: service_healthy}
+
+  mystery:
+    <<: *python
+    build: {context: ., dockerfile: docker/service.Dockerfile, args: {SERVICE: mystery}}
+    image: ai-arcade-mystery
+    environment: {<<: *secret-files, PORT: "8301", MYSTERY_DB_PATH: /data/mystery.sqlite}
+    ports: ["127.0.0.1:${MYSTERY_PORT:-8301}:8301"]
+    volumes:
+      - secrets:/run/arcade-secrets:ro
+      - ./logs:/app/logs
+      - ./data/calls:/app/data/calls
+      - mystery-data:/data
+    healthcheck: &game-health
+      test: ["CMD", "sh", "-c", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:$$PORT/health')\""]
+      <<: *healthy
+    depends_on:
+      init-secrets: {condition: service_completed_successfully}
+
+  kitchen:
+    <<: *python
+    build: {context: ., dockerfile: docker/service.Dockerfile, args: {SERVICE: kitchen}}
+    image: ai-arcade-kitchen
+    environment: {<<: *secret-files, PORT: "8302", KITCHEN_DB_PATH: /data/kitchen.sqlite}
+    ports: ["127.0.0.1:${KITCHEN_PORT:-8302}:8302"]
+    volumes:
+      - secrets:/run/arcade-secrets:ro
+      - ./logs:/app/logs
+      - ./data/calls:/app/data/calls
+      - kitchen-data:/data
+    healthcheck: *game-health
+    depends_on:
+      init-secrets: {condition: service_completed_successfully}
+
+  quiz:
+    <<: *python
+    build: {context: ., dockerfile: docker/service.Dockerfile, args: {SERVICE: quiz}}
+    image: ai-arcade-quiz
+    environment: {<<: *secret-files, PORT: "8303", QUIZ_DB_PATH: /data/quiz.sqlite}
+    ports: ["127.0.0.1:${QUIZ_PORT:-8303}:8303"]
+    volumes:
+      - secrets:/run/arcade-secrets:ro
+      - ./logs:/app/logs
+      - ./data/calls:/app/data/calls
+      - quiz-data:/data
+    healthcheck: *game-health
+    depends_on:
+      init-secrets: {condition: service_completed_successfully}
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: arcade
+      POSTGRES_DB: arcade
+      POSTGRES_PASSWORD_FILE: /run/arcade-secrets/POSTGRES_PASSWORD
+    volumes:
+      - secrets:/run/arcade-secrets:ro
+      - db-data:/var/lib/postgresql/data
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U arcade -d arcade"]
+      <<: *healthy
+    depends_on:
+      init-secrets: {condition: service_completed_successfully}
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      <<: *healthy
+
+  caddy:
+    profiles: [https]
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    environment: {HTTPS_PORT: "${HTTPS_PORT:-3443}"}
+    ports:
+      - "127.0.0.1:${HTTPS_PORT:-3443}:443"
+      - "127.0.0.1:${HTTP_REDIRECT_PORT:-3180}:80"
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
@@ -40,115 +207,13 @@ services:
     cap_add: [NET_BIND_SERVICE]
     security_opt: [no-new-privileges:true]
     depends_on:
-      web:
-        condition: service_started
-
-  web:
-    build: ./web
-    image: ai-arcade-web
-    restart: unless-stopped
-    environment:
-      NUXT_GATEWAY_URL: http://gateway:8300
-      # Caddy is the only way in, so the address it puts in X-Forwarded-For is trusted.
-      NUXT_TRUST_PROXY: "true"
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-    depends_on:
-      gateway:
-        condition: service_healthy
-
-  gateway:
-    <<: *python
-    # The gateway is not published; only the web container reaches it, so it may trust
-    # the X-Forwarded-For header that the web container sets.
-    command: ["uvicorn", "gateway.main:app", "--host", "0.0.0.0", "--port", "8300", "--no-access-log", "--forwarded-allow-ips", "*"]
-    environment:
-      <<: *game-env
-      DATABASE_URL: postgresql+psycopg://arcade:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/arcade
-      REDIS_URL: redis://redis:6379/0
-      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
-      DAILY_TOKEN_BUDGET: ${DAILY_TOKEN_BUDGET:-200000}
-      SITE_URL: https://arcade.localhost:3100
-      MYSTERY_URL: http://mystery:8301
-      KITCHEN_URL: http://kitchen:8302
-      QUIZ_URL: http://quiz:8303
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8300/health')"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      mystery:
-        condition: service_started
-      kitchen:
-        condition: service_started
-      quiz:
-        condition: service_started
-
-  mystery:
-    <<: *python
-    command: ["uvicorn", "mystery.main:app", "--host", "0.0.0.0", "--port", "8301", "--no-access-log"]
-    environment:
-      <<: *game-env
-      LLM_MODEL: ${LLM_MODEL:-}
-      LLM_API_KEY: ${LLM_API_KEY:-}
-      MYSTERY_DB_PATH: /data/mystery.sqlite
-    volumes:
-      - game-data:/data
-
-  kitchen:
-    <<: *python
-    command: ["uvicorn", "kitchen.main:app", "--host", "0.0.0.0", "--port", "8302", "--no-access-log"]
-    environment:
-      <<: *game-env
-      LLM_PROVIDER: fake   # the shared image has CrewAI without its Gemini client; real model in Docker comes with Fix 10
-      KITCHEN_DB_PATH: /data/kitchen.sqlite
-    volumes:
-      - game-data:/data
-
-  quiz:
-    <<: *python
-    command: ["uvicorn", "quiz.main:app", "--host", "0.0.0.0", "--port", "8303", "--no-access-log"]
-    environment:
-      <<: *game-env
-      LLM_MODEL: ${LLM_MODEL:-}
-      LLM_API_KEY: ${LLM_API_KEY:-}
-      QUIZ_DB_PATH: /data/quiz.sqlite
-    volumes:
-      - game-data:/data
-
-  db:
-    image: postgres:16-alpine
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: arcade
-      POSTGRES_DB: arcade
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-    volumes:
-      - db-data:/var/lib/postgresql/data
-    security_opt: [no-new-privileges:true]
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U arcade -d arcade"]
-      interval: 3s
-      timeout: 3s
-      retries: 20
-
-  redis:
-    image: redis:7-alpine
-    restart: unless-stopped
-    security_opt: [no-new-privileges:true]
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 3s
-      timeout: 3s
-      retries: 20
+      web: {condition: service_healthy}
 
 volumes:
+  secrets:
   caddy-data:
   caddy-config:
   db-data:
-  game-data:
+  mystery-data:
+  kitchen-data:
+  quiz-data:

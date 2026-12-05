@@ -171,6 +171,11 @@ class Shows:
                 current["seconds_left"] = max(0, round(ANSWER_SECONDS - (self.clock() - asked_at)))
         return public
 
+    def ids(self, owner):
+        """The IDs of the player's games, newest last."""
+        with self.connection() as connection:
+            return [row[0] for row in connection.execute("SELECT id FROM games WHERE owner = ? ORDER BY rowid", (owner,))]
+
     def forget(self, owner):
         with self.connection() as connection:
             connection.execute("DELETE FROM games WHERE owner = ?", (owner,))
