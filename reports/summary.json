@@ -1,0 +1,48 @@
+{
+  "price_input_per_m": 0.3,
+  "price_output_per_m": 2.5,
+  "model": "gemini-3.5-flash-lite",
+  "date": "2026-12-05",
+  "mystery": {
+    "runs": 20,
+    "calls_avg": 5.0,
+    "latency_call_avg": 4.291856651306152,
+    "latency_call_p50": 2.9861061573028564,
+    "latency_call_p95": 18.185569047927856,
+    "latency_game_avg": 21.564879512786867,
+    "latency_game_p95": 38.11538004875183,
+    "tokens_in_avg": 805.15,
+    "tokens_out_avg": 257.45,
+    "cost_game_avg": 0.00088517,
+    "cost_game_max": 0.001003,
+    "error_rate": 0.0
+  },
+  "kitchen": {
+    "runs": 20,
+    "calls_avg": 7.6,
+    "latency_call_avg": 3.7864406563733755,
+    "latency_call_p50": 3.124441146850586,
+    "latency_call_p95": 10.178085088729858,
+    "latency_game_avg": 33.6157088637352,
+    "latency_game_p95": 46.719369888305664,
+    "tokens_in_avg": 3907.6,
+    "tokens_out_avg": 719.05,
+    "cost_game_avg": 0.0029699049999999997,
+    "cost_game_max": 0.0044354,
+    "error_rate": 0.019736842105263157
+  },
+  "quiz": {
+    "runs": 2,
+    "calls_avg": 30.0,
+    "latency_call_avg": 8.425763940811157,
+    "latency_call_p50": 6.367160797119141,
+    "latency_call_p95": 18.844285011291504,
+    "latency_game_avg": 126.65954852104187,
+    "latency_game_p95": 128.57982802391052,
+    "tokens_in_avg": 2841.5,
+    "tokens_out_avg": 1090.5,
+    "cost_game_avg": 0.0035786999999999998,
+    "cost_game_max": 0.0035887,
+    "error_rate": 0.0
+  }
+}

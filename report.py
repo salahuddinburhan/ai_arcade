@@ -174,6 +174,8 @@ def main(argv=None):
     parser.add_argument("--max-wait", type=float, default=900, help="longest Retry-After to wait, in seconds")
     parser.add_argument("--resume", action="store_true",
                         help="carry on a report that stopped at the model's daily limit (free tier)")
+    parser.add_argument("--finish", action="store_true",
+                        help="write the report from the runs already played (with --resume), and play no more")
     args = parser.parse_args(argv)
 
     games = [game.strip() for game in args.games.split(",") if game.strip()]
@@ -188,7 +190,7 @@ def main(argv=None):
     print(f"Arcade at {args.base_url}; model rows read from {args.calls_dir}; writing to {out}")
     estimate(games, args.runs, price_in, price_out)
     print(f"Stops if this run spends more than ${limit:.2f} (SPENDING_LIMIT_USD).")
-    if not args.yes and input("Continue? (y/n) ").strip().lower() not in ("y", "yes"):
+    if not args.yes and not args.finish and input("Continue? (y/n) ").strip().lower() not in ("y", "yes"):
         print("Nothing was run.")
         return 1
 
@@ -205,13 +207,13 @@ def main(argv=None):
         progress_path.write_text(json.dumps(progress, indent=1), encoding="utf-8")
 
     clients = {}
-    for game in games:
+    for game in ([] if args.finish else games):
         clients[game] = [Client(args.base_url, *account, max_wait=args.max_wait) for account in accounts(game)]
         for client in clients[game]:
             client.login()
 
     actions, failures, stopped = progress["actions"], progress["failures"], False
-    for game in games:
+    for game in ([] if args.finish else games):
         done = progress["runs"].setdefault(game, {})
         if game not in progress["warm"]:
             print(f"{game}: warm-up", flush=True)

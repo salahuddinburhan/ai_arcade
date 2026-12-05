@@ -89,14 +89,19 @@ for each kind, this share of its cases pass (with a real model each case runs 3 
 
 ## Cost per game
 
-The average cost per game comes from `python report.py --runs 20 --yes` (20 real games of each, see
-`reports/cost_report_<date>.md`):
+The average cost per game comes from the real-model report (`reports/cost_report_2026-12-05.md`,
+`gemini-3.5-flash-lite` at $0.30 per million input and $2.50 per million output tokens, thinking at its lowest level):
 
-| Game | Average cost per game | Per 1,000 games |
-|---|---|---|
-| Midnight Mansion | _pending the real-model run_ | |
-| Fridge Wars | _pending the real-model run_ | |
-| Quiz Showdown | _pending the real-model run_ | |
+| Game | Real games measured | Model calls per game | Average cost per game | Per 1,000 games |
+|---|---|---|---|---|
+| Midnight Mansion | 20 | 5.0 | $0.00089 | $0.89 |
+| Fridge Wars | 20 | 7.6 | $0.00297 | $2.97 |
+| Quiz Showdown | 2 | 30.0 | $0.00358 | $3.58 |
+
+The report was run on Gemini's free tier (500 requests a day, 15 a minute), so calls were paced to 14 a minute
+(`LLM_MAX_CALLS_PER_MINUTE`). That waiting is inside the latency figures, and the daily limit stopped the run after
+2 of the 20 Quiz Showdown games; `python report.py --resume` finishes it on a later day. The costs are what the same
+calls cost on a paid key: nothing was paid.
 
 ## Good to know
 
