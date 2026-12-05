@@ -1,11 +1,14 @@
 # On a version tag (v1.0.0): build the Player build on Windows and Linux, start it headless on the practice
 # model and check /api/health, check the bundle holds no key, .env, database or test accounts, and attach
-# AIArcade-Setup.exe and ai-arcade_<version>_amd64.deb to the GitHub Release.
+# AIArcade-Setup.exe and ai-arcade_<version>_amd64.deb to the GitHub Release (tags only).
 name: Release
 
 on:
   push:
     tags: ["v*"]
+  # Build and smoke-test (no release) when a pull request changes the Player build, so a break shows before tagging.
+  pull_request:
+    paths: ["player/**", "gateway/**", "mystery/**", "kitchen/**", "quiz/**", "shared/**", "web/**", ".github/workflows/release.yml"]
   workflow_dispatch:
 
 permissions:
@@ -54,6 +57,10 @@ jobs:
           $run = Start-Process -FilePath dist\AIArcade\AIArcade.exe -ArgumentList "--check","--fake" -Wait -PassThru
           Get-Content "$env:AIARCADE_DATA_DIR\launcher.out"
           exit $run.ExitCode
+      - name: Service logs (when the smoke test failed)
+        if: failure()
+        run: |
+          for f in "$AIARCADE_DATA_DIR"/logs/*.out; do echo "== $f"; tail -n 60 "$f"; done
       - name: Bundle holds no secrets
         run: |
           rm -rf "$AIARCADE_DATA_DIR"

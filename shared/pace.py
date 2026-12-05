@@ -16,7 +16,7 @@ for a whole step add `extra_wait()` to their own time limits.
 """
 
 import asyncio
-import fcntl
+from contextlib import contextmanager
 import json
 import logging
 import os
@@ -26,6 +26,33 @@ import tempfile
 import time
 
 from shared.arcade import setting
+
+try:
+    import fcntl
+except ImportError:          # Windows (the Player build): lock with msvcrt instead
+    fcntl = None
+    import msvcrt
+
+
+@contextmanager
+def _locked(handle):
+    """An exclusive lock on the pace file, shared by every process (flock on Unix, msvcrt on Windows)."""
+    if fcntl:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+        return
+    handle.seek(0)
+    while True:
+        try:
+            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)   # retries for about 10 seconds itself
+            break
+        except OSError:
+            continue
+    try:
+        yield
+    finally:
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
 
 log = logging.getLogger("arcade")
 WINDOW_SECONDS = 60
@@ -59,8 +86,7 @@ def _reserve():
     limit = calls_per_minute()
     path = _state_file()
     while True:
-        with open(path, "a+") as handle:
-            fcntl.flock(handle, fcntl.LOCK_EX)
+        with open(path, "a+") as handle, _locked(handle):
             handle.seek(0)
             try:
                 stamps = json.loads(handle.read() or "[]")
@@ -73,6 +99,7 @@ def _reserve():
                 handle.seek(0)
                 handle.truncate()
                 handle.write(json.dumps(stamps))
+                handle.flush()
                 return
             wait = WINDOW_SECONDS - (now - min(stamps)) + 0.2
         time.sleep(max(wait, 0.2))
