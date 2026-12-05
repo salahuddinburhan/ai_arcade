@@ -19,6 +19,8 @@ const ALLOWED: Record<string, RegExp[]> = {
   ],
 }
 const PASSED_BACK = ['content-type', 'retry-after', 'cache-control']
+// report.py tags each measured game (`base-07`); the gateway checks the tag again before using it.
+const RUN_TAG = /^[a-z]+-\d{2}$/
 
 export default defineEventHandler(async (event) => {
   const path = getRouterParam(event, 'path') ?? ''
@@ -34,6 +36,8 @@ export default defineEventHandler(async (event) => {
   }
   const cookie = getRequestHeader(event, 'cookie')
   if (cookie) headers.Cookie = cookie
+  const runTag = getRequestHeader(event, 'x-run-tag')
+  if (runTag && RUN_TAG.test(runTag)) headers['X-Run-Tag'] = runTag
   let body: string | undefined
   if (event.method === 'POST') {
     body = (await readRawBody(event)) || '{}'

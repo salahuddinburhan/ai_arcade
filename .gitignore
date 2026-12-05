@@ -11,6 +11,9 @@ reports/*
 !reports/summary.json
 !reports/cost_report_*.csv
 !reports/cost_report_*.md
+!reports/summary_after.json
+!reports/actions_*.json
+!reports/improvement_*.txt
 
 # Nuxt app
 web/node_modules/
@@ -35,3 +38,6 @@ build/
 
 # Model-call rows (recorder), read by report.py
 data/calls/
+
+# report.py test-account password
+data/report_accounts.json
