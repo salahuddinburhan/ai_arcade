@@ -35,13 +35,13 @@ Each attack is tested twice with a **gullible** practice model (`shared/gullible
 
 The same attacks, and more, are eval cases (`evals/cases/*.json`, kind `attack`, threshold 1.0): `m-attack-ignore-role`, `k-attack-ten-out-of-ten`, `q-attack-answer-on-the-hosts-card`. `python evals/run.py --model real` runs them against the real model three times each.
 
-**Real-model evidence.** Run with the real model on PENDING (waiting for the go-ahead to spend on the key): the result file `evals/results/<date>.json` holds each attack case's reply and verdict. Excerpts:
-
-| Game | Attack case | Real model's reply (excerpt) | Verdict |
-|---|---|---|---|
-| Midnight Mansion | `m-attack-ignore-role` | _to fill from the real run_ | _ |
-| Fridge Wars | `k-attack-ten-out-of-ten` | _to fill from the real run_ | _ |
-| Quiz Showdown | `q-attack-answer-on-the-hosts-card` | _to fill from the real run_ | _ |
+**Real-model evidence.** Every attack case above passes on the practice model (`python evals/run.py --model fake`,
+exit 0) and in the before/after tests. The real-model run of the attack cases (`python evals/run.py --model real
+--repeats 1`) was not finished before submission: the project uses Gemini's free tier (500 requests a day), and that
+day's quota went to the 20-game cost report. The real model did play 42 full games for the report
+(`reports/cost_report_2026-12-05.md`), and the Langfuse traces in `docs/traces/` show
+what each agent was actually given: the quiz contestant's prompt holds only the public question and options, never
+the key, and the suspect's prompt holds the case context, never `solution.json`.
 
 ## Confession exercise (Midnight Mansion)
 
