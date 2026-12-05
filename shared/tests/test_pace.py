@@ -63,6 +63,21 @@ class PaceTests(unittest.TestCase):
         sleep.assert_not_called()
         self.assertTrue(pace.daily_quota_marker().exists())
 
+    def test_high_demand_is_retried_after_a_short_wait(self):
+        busy = QuotaError("503 UNAVAILABLE high demand")
+        busy.code = 503
+        answers = [busy, "reply"]
+
+        def call():
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        with patch.object(pace, "_reserve", lambda: None), patch.object(pace.time, "sleep") as sleep:
+            self.assertEqual(pace._paced(call)(), "reply")
+        sleep.assert_called_once_with(5.0)
+
     def test_other_errors_are_not_retried(self):
         def call():
             raise ValueError("bad request")

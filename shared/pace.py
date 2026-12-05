@@ -8,7 +8,7 @@ All three frameworks (LangChain, CrewAI, Google ADK) reach Gemini through the go
 - Before each call it takes a slot in a one-minute sliding window kept in a small file, so the game
   services (separate processes) share one budget. When the window is full it waits for a free slot.
 - When Google still answers 429 for the per-minute limit, it waits the delay Google asks for and tries
-  again (a few times). When the per-day limit is hit it raises DailyQuotaReached at once: waiting will
+  again (a few times). A 503 "high demand" is retried the same way after a short wait. When the per-day limit is hit it raises DailyQuotaReached at once: waiting will
   not help until the quota resets (midnight Pacific time).
 
 The waits happen before the request is sent, so the HTTP timeouts are not affected; callers that wait
@@ -88,14 +88,18 @@ def _mark_daily_quota():
 
 
 def _quota_problem(error):
-    """None, 'minute' or 'day' for a google-genai error."""
+    """None, 'minute', 'day' or 'busy' (Google's 503 "high demand", which passes) for a google-genai error."""
+    if getattr(error, "code", None) == 503:
+        return "busy"
     if getattr(error, "code", None) != 429:
         return None
     text = str(error)
     return "day" if "PerDay" in text else "minute"
 
 
-def _retry_delay(error):
+def _retry_delay(error, attempt=0):
+    if _quota_problem(error) == "busy":
+        return 5.0 * (attempt + 1)
     found = re.search(r"retry in ([0-9.]+)s", str(error)) or re.search(r"'retryDelay': '([0-9.]+)s'", str(error))
     return float(found.group(1)) + 1 if found else 30.0
 
@@ -111,9 +115,9 @@ def _paced(call):
                 if problem == "day":
                     _mark_daily_quota()
                     raise DailyQuotaReached("The model's free daily limit is used up. Try again after it resets.") from error
-                if problem != "minute" or attempt == RETRIES:
+                if problem not in ("minute", "busy") or attempt == RETRIES:
                     raise
-                delay = _retry_delay(error)
+                delay = _retry_delay(error, attempt)
                 log.warning("Model rate limit reached; waiting %.0f s before trying again", delay)
                 time.sleep(delay)
     return wrapper
@@ -130,9 +134,9 @@ def _paced_async(call):
                 if problem == "day":
                     _mark_daily_quota()
                     raise DailyQuotaReached("The model's free daily limit is used up. Try again after it resets.") from error
-                if problem != "minute" or attempt == RETRIES:
+                if problem not in ("minute", "busy") or attempt == RETRIES:
                     raise
-                delay = _retry_delay(error)
+                delay = _retry_delay(error, attempt)
                 log.warning("Model rate limit reached; waiting %.0f s before trying again", delay)
                 await asyncio.sleep(delay)
     return wrapper
