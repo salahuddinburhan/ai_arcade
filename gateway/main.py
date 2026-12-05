@@ -137,9 +137,14 @@ async def invalid_request(request, error):
     return JSONResponse({"detail": "Check the fields and try again."}, status_code=422)
 
 
+def reset_enabled():
+    """The Player build turns password reset off when the player gave no email account on first run."""
+    return setting("PASSWORD_RESET", "on").lower() != "off"
+
+
 @app.get("/health")
 def health():
-    return {"status": "ok"}
+    return {"status": "ok", "password_reset": reset_enabled()}
 
 
 @app.post("/auth/register", status_code=201)
@@ -275,18 +280,24 @@ async def delete_account(
 
 def send_reset(email, token):
     message = EmailMessage()
-    message["From"] = "arcade@example.test"
+    user = setting("SMTP_USER", "")
+    message["From"] = setting("SMTP_FROM", user or "arcade@example.test")
     message["To"] = email
     message["Subject"] = "Reset your AI Arcade password"
     message.set_content(
         f'Go to {setting("SITE_URL").rstrip("/")}/reset and enter this one-time code:\n{token}'
     )
-    with smtplib.SMTP(setting("SMTP_HOST", "localhost"), int(setting("SMTP_PORT", "1025")), timeout=5) as client:
+    with smtplib.SMTP(setting("SMTP_HOST", "localhost"), int(setting("SMTP_PORT", "1025")), timeout=10) as client:
+        if user:   # a real mail account (Player build: the player's own email and app password)
+            client.starttls()
+            client.login(user, setting("SMTP_PASSWORD"))
         client.send_message(message)
 
 
 @app.post("/auth/forgot")
 def forgot(payload: EmailInput, request: Request, connection=Depends(session)):
+    if not reset_enabled():
+        raise HTTPException(409, "Password reset is off.")
     email = payload.email.strip().lower()
     request.app.state.limiter.take("forgot", f"{identity(request)}:{accounts.digest(email)}")
     user = load_user(connection, email)

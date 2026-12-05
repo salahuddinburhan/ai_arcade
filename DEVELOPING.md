@@ -22,6 +22,16 @@ Every command below runs in this `ai_arcade` folder. This setup is for changing 
 
 ## 2. Set up
 
+**Quick way (macOS and Linux):** three scripts do sections 2, 3 and 7 for you. `scripts/setup.sh` checks uv, Python 3.13, Node and Docker, makes the four venvs, builds the pages, writes `.env` with fresh secrets (if you have none) and starts PostgreSQL, Redis and Mailpit in Docker (mail shows at [127.0.0.1:8025](http://127.0.0.1:8025)). `scripts/start.sh` starts the five servers in the background (logs in `logs/<service>.out`) and waits until the arcade answers; `scripts/stop.sh` stops them (`--all` also stops the Docker containers). CI runs exactly these three from a clean checkout on every push.
+
+```sh
+scripts/setup.sh
+scripts/start.sh      # then open http://127.0.0.1:3100
+scripts/stop.sh
+```
+
+The rest of this section and section 3 do the same by hand, with SQLite instead of PostgreSQL and every server in its own terminal (best when you want fast reloads).
+
 Start Docker Desktop first. Each service has its own virtual environment, so the game frameworks (LangGraph, CrewAI, Google ADK) never fight over versions. Every service folder has a `pyproject.toml` and a `uv.lock` pinned to Python 3.13, and `shared/` is installed into each one as an editable package. Create all four environments:
 
 ```sh
@@ -142,7 +152,21 @@ Press **Ctrl+C** in each server terminal. Stop Redis with `docker stop ai-arcade
 ---
 
 
-## 8. Folder map
+## 8. The Player build
+
+The Player build is the same code, frozen for people who only want to play (README, "For players"). Pushing a version tag builds it on GitHub and puts both installers on the Releases page:
+
+```sh
+git tag v1.0.0 && git push origin v1.0.0
+```
+
+`.github/workflows/release.yml` then, on `windows-latest` and `ubuntu-latest`: freezes each service with **PyInstaller from its own venv** (`player/build.py`), adds the built Nuxt pages and a Node runtime, freezes the launcher, starts the result headless on the practice model and checks `/api/health` (`AIArcade --check --fake`), checks the bundle holds no key, `.env`, database or test accounts (`player/build.py --check`), and builds `AIArcade-Setup.exe` (Inno Setup, `player/windows/AIArcade.iss`) and `ai-arcade_<version>_amd64.deb` (`player/linux/make_deb.sh`).
+
+In player mode the launcher sets: SQLite files in the player's data folder, `REDIS_URL=memory` (rate limits and the daily budget counted in the gateway's memory: one process, so nothing to share; counters restart with the launcher), no tracing, and `PASSWORD_RESET=off` unless the player gave an email and app password (then mail goes through that account, Gmail by default). Internal ports are 38300–38303, the page is on 3100.
+
+To try it from a checkout, without freezing: `python player/launcher.py` (window) or `python player/launcher.py --check --fake`. `AIARCADE_PORT` and `AIARCADE_DATA_DIR` change the page port and data folder, for example to run beside the Docker arcade. To freeze on your own machine: `python player/build.py` (output in `dist/AIArcade`, ignored by git; the Node copied must be a nodejs.org build).
+
+## 9. Folder map
 
 | Folder | What is in it |
 |---|---|
@@ -154,12 +178,13 @@ Press **Ctrl+C** in each server terminal. Stop Redis with `docker stop ai-arcade
 | `web/` | The Nuxt 4 app: pages, composables per game, and the `/api` proxy to the gateway (`server/api/[...path].ts`) |
 | `evals/` | `run.py` and the cases per game; results in `evals/results/` |
 | `report.py`, `report_lib/`, `reports/` | The cost and latency report |
-| `scripts/` | `self_check.py` (the grader's checks), `check_report.py`, `scan_logs.py`, `arcade_smoke.py` |
-| `.github/` | CI workflow (`workflows/ci.yml`) and the pull request template |
+| `scripts/` | `setup.sh`, `start.sh`, `stop.sh` (Developer build); `self_check.py` (the grader's checks), `check_report.py`, `scan_logs.py`, `arcade_smoke.py` |
+| `player/` | The Player build: `launcher.py` (Tkinter window, first-run pop-up), `settings.py` (the player's settings file), `entries/` (one PyInstaller entry per service), `build.py`, the Inno Setup script and the `.deb` packager |
+| `.github/` | CI (`workflows/ci.yml`), the release build (`workflows/release.yml`) and the pull request template |
 | `docker/`, `docker-compose.yml`, `deploy/` | One image per service, the compose file, the Caddyfile for the `https` profile |
 | `*/tests/` | Each service's tests, run in that service's venv |
 
-## 9. How to add a game
+## 10. How to add a game
 
 1. **Game service:** a new folder (for example `riddle/`) with its own `pyproject.toml` (Python 3.13, `arcade-shared` as an editable path), `main.py` with `install(app, "riddle")`, `/health`, `GET/POST /games`, `GET /games/{id}`, `POST /games/{id}/action` and `DELETE /players/me`, every route but `/health` checking the internal secret. Rules live in code; the model only writes words. Record every model call with `shared.recorder.record`.
 2. **Gateway route:** add it to `SERVICES` in `gateway/games.py` and the routes in `gateway/main.py`, with its URL setting (`RIDDLE_URL`).
@@ -169,7 +194,7 @@ Press **Ctrl+C** in each server terminal. Stop Redis with `docker stop ai-arcade
 6. **Eval cases:** `evals/cases/riddle.json` (at least 20: normal, edge and 6 attacks), `riddle/eval_runner.py`, and add it to `GAMES` in `evals/run.py`.
 7. **Docker and docs:** a service in `docker-compose.yml` (`SERVICE: riddle`), a scenario in `report_lib/scenarios.py`, a column in `HARNESS.md`, and an entry in `arcade.json`.
 
-## 10. Rules for collaborators
+## 11. Rules for collaborators
 
 - Get access first: fork the repository, or ask to be added as a collaborator.
 - Work on a branch (`git switch -c fix/short-name`); **never push to `main`**. Every change goes in through a pull request. On GitHub, the owner protects `main` (Settings → Rules → Rulesets: require a pull request and the CI `tests` check to pass before merging), and CI (`.github/workflows/ci.yml`) runs the tests, the evals and `scripts/self_check.py --static` on every push and pull request.

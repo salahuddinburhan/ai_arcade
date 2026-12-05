@@ -2,6 +2,8 @@
 
 from datetime import datetime, timedelta, timezone
 import math
+import threading
+import time
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -40,10 +42,81 @@ return 0
 """
 
 
+class MemoryStore:
+    """Redis stand-in for the Player build: one gateway process, so counters can live in its memory.
+
+    It has only what RateLimiter and DailyBudget use. Counters are lost when the launcher stops,
+    which only resets rate limits and the day's budget early.
+    """
+
+    def __init__(self, clock=time.monotonic):
+        self.lock = threading.Lock()
+        self.windows = {}
+        self.values = {}
+        self.clock = clock
+
+    def sliding_window(self, keys, args):
+        key, (window_ms, max_count, _, count) = keys[0], args
+        now = self.clock()
+        window = window_ms / 1000
+        with self.lock:
+            stamps = [stamp for stamp in self.windows.get(key, ()) if stamp > now - window]
+            if len(stamps) >= max_count:
+                self.windows[key] = stamps
+                return max(1, math.ceil(stamps[0] + window - now))
+            if count:
+                stamps.append(now)
+            self.windows[key] = stamps
+            return 0
+
+    def get(self, key):
+        with self.lock:
+            return self.values.get(key)
+
+    def incrby(self, key, amount):
+        with self.lock:
+            self.values[key] = self.values.get(key, 0) + amount
+
+    def expire(self, key, seconds):
+        pass   # a day's budget key is per date; old days are never read again
+
+    def pipeline(self):
+        return MemoryPipeline(self)
+
+
+class MemoryPipeline:
+    def __init__(self, store):
+        self.store, self.steps = store, []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def incrby(self, key, amount):
+        self.steps.append(lambda: self.store.incrby(key, amount))
+
+    def expire(self, key, seconds):
+        self.steps.append(lambda: self.store.expire(key, seconds))
+
+    def execute(self):
+        for step in self.steps:
+            step()
+        self.steps = []
+
+
 class RateLimiter:
+    """Counters in Redis, shared by every gateway worker; in memory when REDIS_URL is "memory" (Player build)."""
+
     def __init__(self):
-        self.redis = Redis.from_url(setting("REDIS_URL"))
-        self.sliding_window = self.redis.register_script(SLIDING_WINDOW)
+        url = setting("REDIS_URL")
+        if url == "memory":
+            self.redis = MemoryStore()
+            self.sliding_window = self.redis.sliding_window
+        else:
+            self.redis = Redis.from_url(url)
+            self.sliding_window = self.redis.register_script(SLIDING_WINDOW)
 
     def take(self, rule, who, *, count=True):
         limit, seconds = LIMITS[rule]

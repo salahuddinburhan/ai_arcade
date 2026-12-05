@@ -52,3 +52,22 @@ jobs:
       - name: Build the Nuxt app
         working-directory: web
         run: npm ci && npm run build
+
+  # The Developer build from a clean checkout, exactly as DEVELOPING.md says: setup, start, play, stop.
+  developer-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: scripts/setup.sh
+        run: scripts/setup.sh
+      - name: scripts/start.sh
+        run: scripts/start.sh || (tail -n 30 logs/*.out; exit 1)
+      - name: Play every game through the pages (practice model)
+        run: python3 scripts/arcade_smoke.py --web http://127.0.0.1:3100
+      - name: scripts/stop.sh
+        run: scripts/stop.sh --all

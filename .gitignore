@@ -45,3 +45,6 @@ data/report_accounts.json
 # Service logs (JSON lines, rotated daily)
 logs/
 reports/progress_*.json
+
+# Player build output (player/build.py)
+dist/

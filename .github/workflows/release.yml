@@ -1,0 +1,93 @@
+# On a version tag (v1.0.0): build the Player build on Windows and Linux, start it headless on the practice
+# model and check /api/health, check the bundle holds no key, .env, database or test accounts, and attach
+# AIArcade-Setup.exe and ai-arcade_<version>_amd64.deb to the GitHub Release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      AIARCADE_DATA_DIR: ${{ github.workspace }}/smoke-data
+      CREWAI_DISABLE_TELEMETRY: "true"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Version
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || v="0.0.0"
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+      - name: Each service's virtual environment
+        run: for service in gateway mystery kitchen quiz; do uv sync --project $service; done
+      - name: Build (PyInstaller per service, Nuxt pages, Node, launcher)
+        run: python player/build.py
+      - name: Smoke test (headless, practice model)
+        if: runner.os == 'Linux'
+        run: ./dist/AIArcade/AIArcade --check --fake
+      - name: Smoke test (headless, practice model)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          # A window app: wait for it explicitly, then show what it wrote.
+          $run = Start-Process -FilePath dist\AIArcade\AIArcade.exe -ArgumentList "--check","--fake" -Wait -PassThru
+          Get-Content "$env:AIARCADE_DATA_DIR\launcher.out"
+          exit $run.ExitCode
+      - name: Bundle holds no secrets
+        run: |
+          rm -rf "$AIARCADE_DATA_DIR"
+          python player/build.py --check
+      - name: Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSION" player\windows\AIArcade.iss
+      - name: Linux package
+        if: runner.os == 'Linux'
+        run: player/linux/make_deb.sh "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.os }}
+          path: |
+            dist/AIArcade-Setup.exe
+            dist/ai-arcade_*_amd64.deb
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: installers
+          merge-multiple: true
+      - name: Attach both installers to the Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "AI Arcade $GITHUB_REF_NAME" \
+                 --notes "Download AIArcade-Setup.exe (Windows) or the .deb (Ubuntu/Debian). See README.md, For players."
+          gh release upload "$GITHUB_REF_NAME" installers/* --repo "$GITHUB_REPOSITORY" --clobber

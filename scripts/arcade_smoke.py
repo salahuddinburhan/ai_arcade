@@ -70,6 +70,7 @@ def main(argv=None):
     browser = Browser(args.web)
     status, body = browser.send("GET", config["health_path"])
     check("health", status == 200, (status, body))
+    reset_on = not (isinstance(body, dict) and body.get("password_reset") is False)
 
     tag = secrets.token_hex(4)
     password = "smoke-" + secrets.token_urlsafe(12)
@@ -109,7 +110,10 @@ def main(argv=None):
         check(f"internal {url}/games without the secret is refused", status == 403, (status, body))
 
     status, body = browser.send("POST", config["forgot"]["path"], {config["forgot"]["field"]: email})
-    check("forgot password", status == 200, (status, body))
+    if reset_on:
+        check("forgot password", status == 200, (status, body))
+    else:   # Player build without an email: the gateway says so instead of pretending to send
+        check("forgot password is off", status == 409, (status, body))
     status, body = browser.send("POST", config["logout_path"])
     check("logout", status == 200, (status, body))
     status, body = browser.send("GET", config["me_path"])

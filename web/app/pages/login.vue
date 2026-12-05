@@ -5,6 +5,7 @@ const mode = ref<'sign-in' | 'register'>('sign-in')
 const form = reactive({ email: '', username: '', password: '', password_again: '' })
 const { busy, error, run } = useAction()
 const route = useRoute()
+const resetEnabled = useResetEnabled()
 
 const passwordRules = computed(() => {
   const value = form.password
@@ -63,7 +64,8 @@ function submit() {
         <p class="notice error" role="alert">{{ error }}</p>
         <button class="button" :disabled="busy">{{ mode === 'register' ? 'Create account and play' : 'Sign in' }}</button>
       </form>
-      <p class="forgot"><NuxtLink to="/forgot">Forgot your password?</NuxtLink></p>
+      <p v-if="resetEnabled" class="forgot"><NuxtLink to="/forgot">Forgot your password?</NuxtLink></p>
+      <p v-else class="forgot">Password reset is off. Add an email account in the AI Arcade launcher's settings to turn it on.</p>
     </section>
   </div>
 </template>

@@ -4,6 +4,7 @@ definePageMeta({ layout: 'bare' })
 const email = ref('')
 const sent = ref('')
 const { busy, error, run } = useAction()
+const resetEnabled = useResetEnabled()
 
 function submit() {
   run(async () => {
@@ -16,8 +17,9 @@ function submit() {
 <template>
   <section class="panel small">
     <h1>Reset password</h1>
-    <p>Enter your account email. We send a one-time code that works for 30 minutes.</p>
-    <form @submit.prevent="submit">
+    <p v-if="!resetEnabled" class="notice error" role="status">Password reset is off. Add an email account in the AI Arcade launcher's settings to turn it on.</p>
+    <p v-else>Enter your account email. We send a one-time code that works for 30 minutes.</p>
+    <form v-if="resetEnabled" @submit.prevent="submit">
       <label class="field">Email
         <input v-model="email" type="email" autocomplete="email" maxlength="254" required>
       </label>

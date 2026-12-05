@@ -81,3 +81,16 @@ export function useAction() {
   }
   return { busy, error, run }
 }
+
+/** False in the Player build when the player gave no email account on first run. */
+export function useResetEnabled() {
+  const enabled = useState<boolean>('reset-enabled', () => true)
+  onMounted(async () => {
+    try {
+      enabled.value = (await api<{ password_reset?: boolean }>('health')).password_reset !== false
+    } catch {
+      // keep the link; the forgot page shows the gateway's answer
+    }
+  })
+  return enabled
+}
