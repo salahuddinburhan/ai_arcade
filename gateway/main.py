@@ -1,7 +1,6 @@
 from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import timedelta, timezone
 from email.message import EmailMessage
-from pathlib import Path
 import logging
 import secrets
 import smtplib
@@ -9,7 +8,7 @@ import smtplib
 import httpx
 from fastapi import Cookie, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -135,11 +134,6 @@ async def private_responses(request, call_next):
 async def invalid_request(request, error):
     log_event("input_rejected", logging.INFO, path=request.url.path, status=422, reason="validation")
     return JSONResponse({"detail": "Check the fields and try again."}, status_code=422)
-
-
-@app.get("/", include_in_schema=False)
-def play():
-    return FileResponse(Path(__file__).with_name("play.html"), media_type="text/html")
 
 
 @app.get("/health")
@@ -334,33 +328,6 @@ def reset(payload: ResetInput, connection=Depends(session)):
     sessions.end_all(connection, user)
     connection.commit()
     return {"status": "password_reset"}
-
-
-@app.get("/kitchen", include_in_schema=False)
-def play_kitchen():
-    return FileResponse(Path(__file__).with_name("kitchen.html"), media_type="text/html")
-
-
-@app.get("/quiz", include_in_schema=False)
-def play_quiz():
-    return FileResponse(Path(__file__).with_name("quiz.html"), media_type="text/html")
-
-
-@app.get("/arcade.js", include_in_schema=False)
-def arcade_script():
-    return FileResponse(Path(__file__).with_name("arcade.js"), media_type="text/javascript")
-
-
-@app.get("/board.js", include_in_schema=False)
-def board_script():
-    return FileResponse(Path(__file__).with_name("board.js"), media_type="text/javascript")
-
-
-@app.get("/games/{game}/leaderboard", include_in_schema=False)
-def leaderboard_page(game: str):
-    if game not in leaderboard.BOARDS:
-        raise HTTPException(404, "There is no such game.")
-    return FileResponse(Path(__file__).with_name("leaderboard.html"), media_type="text/html")
 
 
 @app.get("/leaderboard/{game}")

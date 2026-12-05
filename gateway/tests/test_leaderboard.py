@@ -193,5 +193,4 @@ class LeaderboardThroughGatewayTests(unittest.TestCase):
 
         self.assertEqual(client.post("/leaderboard/quiz", json={"points": 9999}).status_code, 405)
         self.assertEqual(client.get("/leaderboard/chess").status_code, 404)
-        self.assertEqual(client.get("/games/quiz/leaderboard").status_code, 200)
         self.assertEqual(client.get("/leaderboard/quiz").json()["you"]["points"], state["scores"]["you"])

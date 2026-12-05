@@ -54,4 +54,3 @@ class KitchenThroughGatewayTests(unittest.TestCase):
         self.assertEqual(state["status"], "served", state)
         self.assertEqual(state["result"]["recipe"]["ingredients"], ["rice", "spinach"])
         self.assertEqual(client.get("/games/kitchen/games/not-a-game").status_code, 404)
-        self.assertEqual(client.get("/kitchen").status_code, 200)

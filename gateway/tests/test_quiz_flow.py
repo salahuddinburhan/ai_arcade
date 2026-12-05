@@ -55,4 +55,3 @@ class QuizThroughGatewayTests(unittest.TestCase):
         self.assertEqual(len(state["history"]), ROUNDS)
         bad = client.post(f"{path}/action", json={"action": "answer", "round": 1, "choice": 9})
         self.assertEqual(bad.status_code, 422)
-        self.assertEqual(client.get("/quiz").status_code, 200)
