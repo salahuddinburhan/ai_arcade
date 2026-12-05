@@ -26,7 +26,8 @@ for game in mystery:8301 kitchen:8302 quiz:8303 gateway:8300; do
   n=${game%%:*}; p=${game##*:}
   start $n $p uv run --project $n python -m uvicorn $n.main:app --host 127.0.0.1 --port $p --no-access-log
 done
-(cd web && HOST=127.0.0.1 PORT=3100 nohup node .output/server/index.mjs > ../logs/web.out 2>&1 & echo $! > ../data/web.pid)
+HOST=127.0.0.1 PORT=3100 nohup node web/.output/server/index.mjs > logs/web.out 2>&1 &
+echo $! > data/web.pid
 
 printf "Starting"
 for i in $(seq 120); do
