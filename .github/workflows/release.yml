@@ -1,11 +1,14 @@
 # On a version tag (v1.0.0): build the Player build on Windows and Linux, start it headless on the practice
 # model and check /api/health, check the bundle holds no key, .env, database or test accounts, and attach
-# AIArcade-Setup.exe and ai-arcade_<version>_amd64.deb to the GitHub Release.
+# AIArcade-Setup.exe and ai-arcade_<version>_amd64.deb to the GitHub Release (tags only).
 name: Release
 
 on:
   push:
     tags: ["v*"]
+  # Build and smoke-test (no release) when a pull request changes the Player build, so a break shows before tagging.
+  pull_request:
+    paths: ["player/**", "gateway/**", "mystery/**", "kitchen/**", "quiz/**", "shared/**", "web/**", ".github/workflows/release.yml"]
   workflow_dispatch:
 
 permissions:
