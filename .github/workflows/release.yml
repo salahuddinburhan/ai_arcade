@@ -54,6 +54,10 @@ jobs:
           $run = Start-Process -FilePath dist\AIArcade\AIArcade.exe -ArgumentList "--check","--fake" -Wait -PassThru
           Get-Content "$env:AIARCADE_DATA_DIR\launcher.out"
           exit $run.ExitCode
+      - name: Service logs (when the smoke test failed)
+        if: failure()
+        run: |
+          for f in "$AIARCADE_DATA_DIR"/logs/*.out; do echo "== $f"; tail -n 60 "$f"; done
       - name: Bundle holds no secrets
         run: |
           rm -rf "$AIARCADE_DATA_DIR"

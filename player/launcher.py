@@ -50,6 +50,15 @@ def command(name):
             "--host", "127.0.0.1", "--port", str(PORTS[name]), "--no-access-log"]
 
 
+def last_lines(path, count=12):
+    """The end of a service's log, so the error shows in the launcher (and in CI) without opening files."""
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-count:]
+    except OSError:
+        return ""
+    return "\n" + "\n".join(line[:300] for line in lines) if lines else ""
+
+
 def port_free(port):
     with socket.socket() as probe:
         if sys.platform != "win32":   # a port the last run just closed (TIME_WAIT) is free to use
@@ -101,7 +110,8 @@ class Arcade:
             for name in list(waiting):
                 if self.processes[name].poll() is not None:
                     self.on_status(name, "stopped")
-                    raise RuntimeError(f"{LABELS[name]} stopped while starting. See {logs / (name + '.out')}")
+                    raise RuntimeError(f"{LABELS[name]} stopped while starting. See {logs / (name + '.out')}"
+                                       + last_lines(logs / f"{name}.out"))
                 if healthy(name):
                     self.on_status(name, "running")
                     waiting.discard(name)
