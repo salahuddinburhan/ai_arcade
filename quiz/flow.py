@@ -12,6 +12,7 @@ import logging
 from quiz.panel import CONTESTANTS, Check, HostLine, ModelError, Pick, PublicQuestion, WrittenQuestion, validated
 from quiz.rules import shuffled
 from shared.logs import log_event
+from shared.pace import extra_wait
 from shared.recorder import carry   # worker threads keep the request's call context
 
 MAX_REWRITES = 2
@@ -56,7 +57,7 @@ def checked(raw, shape):
 
 def reply(future, shape):
     try:
-        return checked(future.result(timeout=AGENT_SECONDS), shape)
+        return checked(future.result(timeout=AGENT_SECONDS + extra_wait()), shape)
     except FutureTimeout:
         log.warning("Quiz agent took too long", exc_info=True)
     except ModelError:
@@ -71,7 +72,7 @@ def fanned_out(panel, public):
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="quiz-panel") as pool:
         future = pool.submit(carry(panel.fan_out), public.model_copy(deep=True))
         try:
-            raw = future.result(timeout=AGENT_SECONDS)
+            raw = future.result(timeout=AGENT_SECONDS + extra_wait())
         except FutureTimeout:
             log.warning("Quiz panel took too long")
             raw = {}

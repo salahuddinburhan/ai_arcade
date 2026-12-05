@@ -39,7 +39,7 @@ class Client:
         data = json.dumps(body).encode() if body is not None else None
         request = urllib.request.Request(self.base + path, data=data, method=method, headers=headers)
         try:
-            with urllib.request.urlopen(request, timeout=180) as response:
+            with urllib.request.urlopen(request, timeout=300) as response:
                 status, raw, reply_headers = response.status, response.read(), response.headers
         except urllib.error.HTTPError as error:
             status, raw, reply_headers = error.code, error.read(), error.headers

@@ -43,6 +43,10 @@ def get_llm():
     from crewai import LLM
     from google.genai import types
 
+    from shared import pace
+
+    pace.install()   # free-tier pacing, only when LLM_MAX_CALLS_PER_MINUTE is set
+
     settings = llm_settings()
     return LLM(
         model=f"gemini/{settings['LLM_MODEL']}",

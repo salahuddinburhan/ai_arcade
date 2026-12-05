@@ -37,6 +37,10 @@ def get_llm(step):
         else:
             from langchain_google_genai import ChatGoogleGenerativeAI
 
+            from shared import pace
+
+            pace.install()   # free-tier pacing, only when LLM_MAX_CALLS_PER_MINUTE is set
+
             settings = llm_settings()
             _models[step] = ChatGoogleGenerativeAI(
                 model=settings["LLM_MODEL"],

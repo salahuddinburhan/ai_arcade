@@ -74,6 +74,10 @@ def gemini():
     from google.adk.models import Gemini
     from google.genai import types
 
+    from shared import pace
+
+    pace.install()   # free-tier pacing, only when LLM_MAX_CALLS_PER_MINUTE is set
+
     from shared.arcade import llm_settings
 
     settings = llm_settings()
@@ -195,7 +199,9 @@ async def run_node(node, state, keys):
 def run_sync(coroutine):
     """Panels are called from worker threads with no event loop; give each call its own."""
     try:
-        return asyncio.run(asyncio.wait_for(coroutine, TIMEOUT_SECONDS))
+        from shared.pace import extra_wait
+
+        return asyncio.run(asyncio.wait_for(coroutine, TIMEOUT_SECONDS + extra_wait()))
     except ModelError:
         raise
     except Exception as error:

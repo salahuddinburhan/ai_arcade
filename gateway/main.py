@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 
 from gateway import accounts, db, games, leaderboard, sessions
 from gateway.limits import DailyBudget, RateLimiter
+from shared.pace import extra_wait
 from shared.arcade import setting
 from shared.logs import install, log_event
 
@@ -31,7 +32,7 @@ async def lifespan(app):
     try:
         async with AsyncExitStack() as stack:
             app.state.clients = {
-                game: await stack.enter_async_context(httpx.AsyncClient(base_url=games.service_url(game), timeout=60))
+                game: await stack.enter_async_context(httpx.AsyncClient(base_url=games.service_url(game), timeout=60 + extra_wait()))
                 for game in games.SERVICES
             }
             yield

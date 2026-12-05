@@ -21,6 +21,7 @@ import os
 from pathlib import Path
 import secrets
 import sys
+import tempfile
 import time
 
 from report_lib.client import ArcadeError, Client
@@ -71,8 +72,18 @@ def accounts(game):
     ]
 
 
-def read_rows(calls_dir, game, prefix, since):
-    """This invocation's rows for one game: run tag `<prefix>-NN`, started after `since`."""
+def daily_quota_hit(after):
+    """True if a game service hit the model's free daily limit after `after` (shared/pace.py's marker)."""
+    marker = Path(setting("LLM_PACE_FILE", str(Path(tempfile.gettempdir()) / "arcade-llm-pace.json")) + ".day")
+    try:
+        return float(marker.read_text()) >= after
+    except (OSError, ValueError):
+        return False
+
+
+def read_rows(calls_dir, game, prefix, since, starts=None):
+    """This report's rows for one game: run tag `<prefix>-NN`, started after `since`. With `starts`
+    (tag -> start of the attempt that counted), rows of an earlier, abandoned attempt are left out."""
     path = Path(calls_dir) / f"{game}.jsonl"
     if not path.exists():
         return []
@@ -85,6 +96,8 @@ def read_rows(calls_dir, game, prefix, since):
                 continue
             tag = row.get("run_tag") or ""
             if tag.startswith(prefix + "-") and row.get("game") == game and row["started_at"] >= since:
+                if starts is not None and (tag not in starts or row["started_at"] < starts[tag]):
+                    continue
                 rows.append(row)
     return rows
 
@@ -159,6 +172,8 @@ def main(argv=None):
     parser.add_argument("--out", default=None, help="output folder (default reports/, or reports/dev/ for fake)")
     parser.add_argument("--date", default=Date.today().isoformat())
     parser.add_argument("--max-wait", type=float, default=900, help="longest Retry-After to wait, in seconds")
+    parser.add_argument("--resume", action="store_true",
+                        help="carry on a report that stopped at the model's daily limit (free tier)")
     args = parser.parse_args(argv)
 
     games = [game.strip() for game in args.games.split(",") if game.strip()]
@@ -177,31 +192,69 @@ def main(argv=None):
         print("Nothing was run.")
         return 1
 
-    since = datetime.now(timezone.utc).isoformat()
+    progress_path = out / f"progress_{args.label}.json"
+    if args.resume and progress_path.exists():
+        progress = json.loads(progress_path.read_text())
+        print(f"Resuming the report started at {progress['since']}.")
+    else:
+        progress = {"since": datetime.now(timezone.utc).isoformat(), "warm": [], "runs": {},
+                    "actions": {}, "failures": {}}
+    since = progress["since"]
+
+    def save():
+        progress_path.write_text(json.dumps(progress, indent=1), encoding="utf-8")
+
     clients = {}
     for game in games:
         clients[game] = [Client(args.base_url, *account, max_wait=args.max_wait) for account in accounts(game)]
         for client in clients[game]:
             client.login()
 
-    actions, failures, stopped = {}, {}, False
+    actions, failures, stopped = progress["actions"], progress["failures"], False
     for game in games:
-        print(f"{game}: warm-up", flush=True)
-        play(game, clients[game], WARM_UP_TAG, {}, {})
-        print(f"{game}: {args.runs} runs", flush=True)
+        done = progress["runs"].setdefault(game, {})
+        if game not in progress["warm"]:
+            print(f"{game}: warm-up", flush=True)
+            started = time.time()
+            play(game, clients[game], WARM_UP_TAG, {}, {})
+            if daily_quota_hit(started):
+                stopped = "quota"
+                break
+            progress["warm"].append(game)
+            save()
+        print(f"{game}: {args.runs} runs ({len(done)} done before)", flush=True)
         for run in range(1, args.runs + 1):
-            play(game, clients[game], f"{args.label}-{run:02d}", actions, failures)
+            tag = f"{args.label}-{run:02d}"
+            if tag in done:
+                continue
+            started, start_iso = time.time(), datetime.now(timezone.utc).isoformat()
+            kept = json.dumps([actions, failures])
+            play(game, clients[game], tag, actions, failures)
+            if daily_quota_hit(started):
+                # This run was cut short by the daily limit: forget it, so --resume plays it again.
+                restored = json.loads(kept)
+                actions.clear(); actions.update(restored[0])
+                failures.clear(); failures.update(restored[1])
+                stopped = "quota"
+                break
+            done[tag] = start_iso
+            save()
             if spent(args.calls_dir, games, since) > limit:
                 print(f"Stopped: this run has spent more than ${limit:.2f}.")
                 stopped = True
                 break
         if stopped:
             break
+    save()
+    if stopped == "quota":
+        print("Stopped: the model's free daily limit is used up. It resets at midnight Pacific time; "
+              "then run the same command again with --resume.")
+        return 3
 
     time.sleep(1)   # the last kitchen rows are written just before its job reports finished
     rows = []
     for game in games:
-        mine = sorted(read_rows(args.calls_dir, game, args.label, since), key=lambda row: (row["run"], row["started_at"]))
+        mine = sorted(read_rows(args.calls_dir, game, args.label, since, progress["runs"].get(game, {})), key=lambda row: (row["run"], row["started_at"]))
         rows += mine
         runs = sorted({row["run"] for row in mine})
         print(f"{game}: {len(mine)} model calls over {len(runs)} runs")
