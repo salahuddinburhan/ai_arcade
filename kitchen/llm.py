@@ -23,7 +23,7 @@ from crewai.events import (  # noqa: E402  (the settings above must come first)
     crewai_event_bus,
 )
 
-from shared.arcade import llm_settings  # noqa: E402
+from shared.arcade import llm_settings, thinking_budget  # noqa: E402
 from shared.recorder import record  # noqa: E402
 
 GAME = "kitchen"
@@ -48,6 +48,8 @@ def get_llm():
         model=f"gemini/{settings['LLM_MODEL']}",
         api_key=settings["LLM_API_KEY"],
         client_params={"http_options": types.HttpOptions(timeout=TIMEOUT_SECONDS * 1000)},
+        # CrewAI turns thinking on for Gemini 2.5+ unless told otherwise; LLM_THINKING_BUDGET=0 turns it off.
+        thinking_config=types.ThinkingConfig(thinking_budget=thinking_budget()),
     )
 
 

@@ -110,7 +110,7 @@ class CallRecorder:
         with self._lock:
             started = self._started.pop(self._key(context), time.time())
         tokens_in = (usage.prompt_token_count or 0) if usage else 0
-        tokens_out = (usage.candidates_token_count or 0) if usage else 0
+        tokens_out = ((usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0)) if usage else 0   # thinking is billed as output
         record(GAME, context.agent_name, started, tokens_in, tokens_out, self.model, outcome=outcome)
 
     def after(self, callback_context, llm_response):
@@ -129,6 +129,8 @@ def make_agent(name, instruction, schema, model, calls, isolated=True):
     from google.adk.agents import LlmAgent
     from google.genai import types
 
+    from shared.arcade import thinking_budget
+
     return LlmAgent(
         name=name,
         model=model,
@@ -136,7 +138,9 @@ def make_agent(name, instruction, schema, model, calls, isolated=True):
         include_contents="none" if isolated else "default",
         output_schema=schema,
         output_key=name,
-        generate_content_config=types.GenerateContentConfig(temperature=TEMPERATURES[name]),
+        generate_content_config=types.GenerateContentConfig(
+            temperature=TEMPERATURES[name],
+            thinking_config=types.ThinkingConfig(thinking_budget=thinking_budget())),
         before_model_callback=calls.before,
         after_model_callback=calls.after,
         on_model_error_callback=calls.error,

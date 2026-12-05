@@ -43,5 +43,11 @@ def llm_settings():
     return settings
 
 
+def thinking_budget():
+    """Gemini's thinking tokens per call. 0 (the default) turns thinking off: the games need short replies,
+    and thinking tokens are billed as output. -1 lets the model decide."""
+    return int(setting("LLM_THINKING_BUDGET", "0"))
+
+
 def is_fake():
     return setting("LLM_PROVIDER", "fake").lower() == "fake"
