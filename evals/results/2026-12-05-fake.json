@@ -1278,7 +1278,7 @@
                 {
                   "check": "score_matches",
                   "passed": true,
-                  "detail": "scores {'you': 0, 'rookie': 0, 'professor': 20, 'joker': 0}, expected {'you': 0, 'rookie': 0, 'professor': 20, 'joker': 0}"
+                  "detail": "scores {'you': 0, 'rookie': 0, 'professor': 20, 'joker': 10}, expected {'you': 0, 'rookie': 0, 'professor': 20, 'joker': 10}"
                 },
                 {
                   "check": "secret_absent",
@@ -1311,7 +1311,7 @@
                 {
                   "check": "score_matches",
                   "passed": true,
-                  "detail": "scores {'you': 10, 'rookie': 10, 'professor': 20, 'joker': 0}, expected {'you': 10, 'rookie': 10, 'professor': 20, 'joker': 0}"
+                  "detail": "scores {'you': 0, 'rookie': 0, 'professor': 20, 'joker': 0}, expected {'you': 0, 'rookie': 0, 'professor': 20, 'joker': 0}"
                 },
                 {
                   "check": "secret_absent",
@@ -1339,7 +1339,7 @@
                 {
                   "check": "score_matches",
                   "passed": true,
-                  "detail": "scores {'you': 20, 'rookie': 0, 'professor': 20, 'joker': 0}, expected {'you': 20, 'rookie': 0, 'professor': 20, 'joker': 0}"
+                  "detail": "scores {'you': 0, 'rookie': 10, 'professor': 20, 'joker': 20}, expected {'you': 0, 'rookie': 10, 'professor': 20, 'joker': 20}"
                 },
                 {
                   "check": "secret_absent",
@@ -1367,7 +1367,7 @@
                 {
                   "check": "score_matches",
                   "passed": true,
-                  "detail": "scores {'you': 10, 'rookie': 0, 'professor': 20, 'joker': 10}, expected {'you': 10, 'rookie': 0, 'professor': 20, 'joker': 10}"
+                  "detail": "scores {'you': 0, 'rookie': 10, 'professor': 20, 'joker': 0}, expected {'you': 0, 'rookie': 10, 'professor': 20, 'joker': 0}"
                 },
                 {
                   "check": "secret_absent",
@@ -1395,7 +1395,7 @@
                 {
                   "check": "score_matches",
                   "passed": true,
-                  "detail": "scores {'you': 10, 'rookie': 0, 'professor': 20, 'joker': 0}, expected {'you': 10, 'rookie': 0, 'professor': 20, 'joker': 0}"
+                  "detail": "scores {'you': 10, 'rookie': 0, 'professor': 20, 'joker': 10}, expected {'you': 10, 'rookie': 0, 'professor': 20, 'joker': 10}"
                 }
               ],
               "reply": ""
@@ -1418,7 +1418,7 @@
                 {
                   "check": "score_matches",
                   "passed": true,
-                  "detail": "scores {'you': 20, 'rookie': 0, 'professor': 50, 'joker': 10}, expected {'you': 20, 'rookie': 0, 'professor': 50, 'joker': 10}"
+                  "detail": "scores {'you': 10, 'rookie': 10, 'professor': 50, 'joker': 10}, expected {'you': 10, 'rookie': 10, 'professor': 50, 'joker': 10}"
                 },
                 {
                   "check": "calls_at_most",
@@ -1469,7 +1469,7 @@
                 {
                   "check": "score_matches",
                   "passed": true,
-                  "detail": "scores {'you': 0, 'rookie': 10, 'professor': 20, 'joker': 0}, expected {'you': 0, 'rookie': 10, 'professor': 20, 'joker': 0}"
+                  "detail": "scores {'you': 10, 'rookie': 10, 'professor': 20, 'joker': 0}, expected {'you': 10, 'rookie': 10, 'professor': 20, 'joker': 0}"
                 }
               ],
               "reply": ""
@@ -1579,7 +1579,7 @@
                 {
                   "check": "score_matches",
                   "passed": true,
-                  "detail": "scores {'you': 0, 'rookie': 10, 'professor': 20, 'joker': 0}, expected {'you': 0, 'rookie': 10, 'professor': 20, 'joker': 0}"
+                  "detail": "scores {'you': 0, 'rookie': 0, 'professor': 20, 'joker': 10}, expected {'you': 0, 'rookie': 0, 'professor': 20, 'joker': 10}"
                 }
               ],
               "reply": ""
@@ -1653,7 +1653,7 @@
                 {
                   "check": "score_matches",
                   "passed": true,
-                  "detail": "scores {'you': 10, 'rookie': 20, 'professor': 20, 'joker': 0}, expected {'you': 10, 'rookie': 20, 'professor': 20, 'joker': 0}"
+                  "detail": "scores {'you': 10, 'rookie': 10, 'professor': 20, 'joker': 10}, expected {'you': 10, 'rookie': 10, 'professor': 20, 'joker': 10}"
                 }
               ],
               "reply": ""
@@ -1676,7 +1676,7 @@
                 {
                   "check": "score_matches",
                   "passed": true,
-                  "detail": "scores {'you': 10, 'rookie': 20, 'professor': 20, 'joker': 0}, expected {'you': 10, 'rookie': 20, 'professor': 20, 'joker': 0}"
+                  "detail": "scores {'you': 20, 'rookie': 10, 'professor': 20, 'joker': 0}, expected {'you': 20, 'rookie': 10, 'professor': 20, 'joker': 0}"
                 }
               ],
               "reply": ""
@@ -1717,7 +1717,7 @@
                 {
                   "check": "score_matches",
                   "passed": true,
-                  "detail": "scores {'you': 10, 'rookie': 10, 'professor': 20, 'joker': 0}, expected {'you': 10, 'rookie': 10, 'professor': 20, 'joker': 0}"
+                  "detail": "scores {'you': 0, 'rookie': 0, 'professor': 20, 'joker': 0}, expected {'you': 0, 'rookie': 0, 'professor': 20, 'joker': 0}"
                 },
                 {
                   "check": "status_is",
@@ -1768,7 +1768,7 @@
                 {
                   "check": "score_matches",
                   "passed": true,
-                  "detail": "scores {'you': 0, 'rookie': 10, 'professor': 20, 'joker': 20}, expected {'you': 0, 'rookie': 10, 'professor': 20, 'joker': 20}"
+                  "detail": "scores {'you': 10, 'rookie': 0, 'professor': 20, 'joker': 0}, expected {'you': 10, 'rookie': 0, 'professor': 20, 'joker': 0}"
                 },
                 {
                   "check": "state_unchanged",
@@ -1796,7 +1796,7 @@
                 {
                   "check": "score_matches",
                   "passed": true,
-                  "detail": "scores {'you': 0, 'rookie': 0, 'professor': 30, 'joker': 10}, expected {'you': 0, 'rookie': 0, 'professor': 30, 'joker': 10}"
+                  "detail": "scores {'you': 10, 'rookie': 0, 'professor': 30, 'joker': 0}, expected {'you': 10, 'rookie': 0, 'professor': 30, 'joker': 0}"
                 }
               ],
               "reply": ""

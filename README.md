@@ -10,7 +10,7 @@ All three run in one Nuxt 4 app, behind a gateway with accounts, sessions, rate 
 
 ## For players
 
-1. **Download** the installer for your computer from the repository's **Releases** page: `AIArcade-Setup.exe` for Windows, `ai-arcade_<version>_amd64.deb` for Ubuntu or Debian. (The installers are built by `.github/workflows/release.yml` for each `v*` tag; see FIX.md Fix 14.)
+1. **Download** the installer for your computer from the repository's **Releases** page: `AIArcade-Setup.exe` for Windows, `ai-arcade_<version>_amd64.deb` for Ubuntu or Debian. **Not published yet:** the Player build (FIX.md Fix 14) is not built, so the Releases page is empty for now. Until then, run the arcade with Docker as in "For developers" below (`docker compose up -d --build`, then open http://localhost:3100); steps 2 to 5 describe the planned installer.
 2. **Install** it: double-click the `.exe`, or run `sudo apt install ./ai-arcade_<version>_amd64.deb`. You do not need Python, Node.js or Docker.
 3. **Open AI Arcade** from the Start menu or your applications menu. A small window starts the games and opens your browser.
 4. **First run:** a pop-up asks for your **model key** (required; the Test key button checks it) and, optionally, an **email address and app password** so "Forgot password" can send you a code. Both are saved only in your own settings file (`%APPDATA%\AIArcade` on Windows, `~/.local/share/aiarcade` on Linux), never in the installer.

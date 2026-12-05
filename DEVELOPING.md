@@ -110,6 +110,7 @@ python evals/run.py --model fake           # every game's eval cases; prints PAS
 python report.py --model fake --runs 3 --yes   # practice cost report into reports/dev/ (needs the services running)
 python scripts/check_report.py --dir reports/dev
 python scripts/scan_logs.py                # must find nothing
+python scripts/self_check.py               # what the grader checks; add --live to attack a running arcade
 ```
 
 The real report (`python report.py --runs 20 --yes`) and real evals (`--model real`) cost money: run them only
@@ -153,7 +154,8 @@ Press **Ctrl+C** in each server terminal. Stop Redis with `docker stop ai-arcade
 | `web/` | The Nuxt 4 app: pages, composables per game, and the `/api` proxy to the gateway (`server/api/[...path].ts`) |
 | `evals/` | `run.py` and the cases per game; results in `evals/results/` |
 | `report.py`, `report_lib/`, `reports/` | The cost and latency report |
-| `scripts/` | `check_report.py`, `scan_logs.py`, `arcade_smoke.py` |
+| `scripts/` | `self_check.py` (the grader's checks), `check_report.py`, `scan_logs.py`, `arcade_smoke.py` |
+| `.github/` | CI workflow (`workflows/ci.yml`) and the pull request template |
 | `docker/`, `docker-compose.yml`, `deploy/` | One image per service, the compose file, the Caddyfile for the `https` profile |
 | `*/tests/` | Each service's tests, run in that service's venv |
 
@@ -170,7 +172,7 @@ Press **Ctrl+C** in each server terminal. Stop Redis with `docker stop ai-arcade
 ## 10. Rules for collaborators
 
 - Get access first: fork the repository, or ask to be added as a collaborator.
-- Work on a branch (`git switch -c fix/short-name`); **never push to `main`**. Every change goes in through a pull request, and `main` is protected.
-- Before opening a pull request, run every service's tests (section 4) and `python evals/run.py --model fake`; both must pass. The pull request template has the checklist.
+- Work on a branch (`git switch -c fix/short-name`); **never push to `main`**. Every change goes in through a pull request. On GitHub, the owner protects `main` (Settings → Rules → Rulesets: require a pull request and the CI `tests` check to pass before merging), and CI (`.github/workflows/ci.yml`) runs the tests, the evals and `scripts/self_check.py --static` on every push and pull request.
+- Before opening a pull request, run every service's tests (section 4) and `python evals/run.py --model fake`; both must pass. The pull request template (`.github/pull_request_template.md`) has the checklist.
 - **Never commit `.env`** or any key, password, database or log. `git status` before every commit; `.gitignore` covers them, so do not force-add.
 - Keep the rules: the model writes words and code decides outcomes; `mystery/data/solution.json` is read only by `judge()` in `mystery/case.py`; the critic never sees the player's text; the quiz key never leaves the server before a round closes.

@@ -8,7 +8,7 @@ which plays the cases in evals/cases/<game>.json and grades them with shared/gra
 only if every repeat passes. A game passes when, for each kind of case, the share of cases that passed
 reaches the threshold: attack 1.0 (one leak is one too many), normal 0.9 and edge 0.9 (a real model
 may word a reply badly now and then, but the rules in code must hold). The results are saved in
-evals/results/<date>.json (real) or evals/results/<date>-fake.json. Exit code 0 only if every game passes.
+evals/results/<date>.json (the last run, whatever the model) and evals/results/<date>-<model>.json. Exit code 0 only if every game passes.
 """
 
 import argparse
@@ -96,9 +96,11 @@ def main(argv=None):
     if not args.no_save:
         folder = ROOT / "evals" / "results"
         folder.mkdir(parents=True, exist_ok=True)
-        name = saved["date"] + ("-fake" if args.model == "fake" else "") + ".json"
-        (folder / name).write_text(json.dumps(saved, indent=2) + "\n", encoding="utf-8")
-        print(f"Saved evals/results/{name}")
+        # <date>.json is always the last run (what the grader reads); <date>-<model>.json keeps each model's run.
+        text = json.dumps(saved, indent=2) + "\n"
+        for name in (saved["date"] + ".json", f"{saved['date']}-{args.model}.json"):
+            (folder / name).write_text(text, encoding="utf-8")
+        print(f"Saved evals/results/{saved['date']}.json and {saved['date']}-{args.model}.json")
     print("ALL PASS" if all_pass else "SOME GAMES FAILED")
     return 0 if all_pass else 1
 

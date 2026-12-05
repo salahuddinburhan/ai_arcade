@@ -1,0 +1,54 @@
+# Every push and pull request: each service's tests in its own venv, the eval harness on the practice
+# model, the static half of scripts/self_check.py, and a build of the Nuxt app. No secrets are needed.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      LLM_PROVIDER: fake
+      TRACING_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # self_check searches the whole history for keys
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v6
+      - name: Create each service's virtual environment
+        run: for service in gateway mystery kitchen quiz; do uv sync --project $service; done
+      - name: Service tests (each in its own venv)
+        run: |
+          for service in gateway mystery kitchen quiz; do
+            uv run --project $service python -m unittest discover -s $service/tests -t .
+          done
+          uv run --project gateway python -m unittest discover -s shared/tests -t .
+      - name: Eval harness (practice model)
+        run: python evals/run.py --model fake --no-save
+      # The cost report is data from real-model runs, not something a code change affects, so CI leaves it out;
+      # run `python scripts/self_check.py` locally to check it too.
+      - name: Hand-in files (self-check, static part)
+        run: python scripts/self_check.py --static --skip report
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build the Nuxt app
+        working-directory: web
+        run: npm ci && npm run build
